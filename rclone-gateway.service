@@ -1,0 +1,28 @@
+[Unit]
+Description=Montage chiffre Google Drive pour la passerelle UNAS
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=notify
+EnvironmentFile=/etc/passerelle/env
+ExecStart=/usr/bin/rclone mount secret: /mnt/gateway \
+  --config /etc/passerelle/rclone.conf \
+  --allow-other --uid 1000 --gid 1000 --umask 002 \
+  --vfs-cache-mode writes \
+  --cache-dir /cache \
+  --vfs-cache-max-size ${CACHE_MAX} \
+  --vfs-cache-min-free-space 20G \
+  --vfs-cache-max-age 1h \
+  --vfs-write-back 10s \
+  --dir-cache-time 1000h --poll-interval 1m \
+  --bwlimit ${BWLIMIT} \
+  --transfers 4 --drive-chunk-size 64M \
+  --rc --rc-addr 127.0.0.1:5572 --rc-no-auth \
+  --log-level INFO --log-file /var/log/rclone-gateway.log
+ExecStop=/bin/fusermount3 -uz /mnt/gateway
+Restart=on-failure
+RestartSec=15
+
+[Install]
+WantedBy=multi-user.target

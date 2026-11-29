@@ -1,0 +1,229 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Passerelle de chiffrement</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --card: #ffffff; --text: #1b1f24; --muted: #5f6b7a; --line: #e2e6eb;
+    --accent: #2f6fde; --ok: #1f8a4c; --warn: #b7791f; --bad: #c53030;
+    --s1: #2f6fde; --s2: #d0731c; --s3: #8a94a3;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #0f1216; --card: #171b21; --text: #e6e9ee; --muted: #98a2b0; --line: #2a3038;
+      --accent: #6aa0ff; --ok: #4cc27e; --warn: #e0a84a; --bad: #f07070;
+      --s1: #6aa0ff; --s2: #f0a050; --s3: #6b7685; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.45 system-ui, sans-serif; }
+  header { padding: 16px; display: flex; gap: 12px; align-items: baseline; flex-wrap: wrap; }
+  h1 { font-size: 18px; margin: 0; }
+  main { padding: 0 16px 32px; display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
+  section { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 14px; min-width: 0; }
+  section.wide { grid-column: 1 / -1; }
+  h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 0 0 10px; }
+  .big { font-size: 22px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .muted { color: var(--muted); }
+  .row { display: flex; justify-content: space-between; gap: 8px; padding: 3px 0; font-variant-numeric: tabular-nums; }
+  .bar { height: 8px; background: var(--line); border-radius: 4px; overflow: hidden; margin: 6px 0 2px; }
+  .bar > i { display: block; height: 100%; background: var(--accent); }
+  .pill { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 12px; border: 1px solid currentColor; }
+  .ok { color: var(--ok); } .warn { color: var(--warn); } .bad { color: var(--bad); }
+  svg.spark { width: 100%; height: 90px; display: block; }
+  .legend { display: flex; gap: 12px; font-size: 12px; color: var(--muted); flex-wrap: wrap; }
+  .legend b { display: inline-block; width: 10px; height: 3px; vertical-align: middle; margin-right: 4px; }
+  table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  td, th { text-align: left; padding: 5px 4px; border-bottom: 1px solid var(--line); }
+  td.n, th.n { text-align: right; }
+  button { font: inherit; padding: 3px 10px; border-radius: 6px; border: 1px solid var(--line); background: var(--bg); color: var(--text); cursor: pointer; }
+  button:hover { border-color: var(--accent); }
+  a { color: var(--accent); cursor: pointer; text-decoration: none; }
+  pre { margin: 0; max-height: 320px; overflow: auto; font-size: 12px; white-space: pre-wrap; word-break: break-all; }
+  .scroll { overflow-x: auto; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Passerelle de chiffrement</h1>
+  <span id="services" class="muted">chargement…</span>
+</header>
+<main>
+  <section>
+    <h2>Quota Drive du jour</h2>
+    <div class="big" id="dailyBig">–</div>
+    <div class="bar"><i id="dailyBar" style="width:0"></i></div>
+    <div class="muted" id="dailySub"></div>
+  </section>
+  <section>
+    <h2>Cache local</h2>
+    <div class="big" id="cacheBig">–</div>
+    <div class="bar"><i id="cacheBar" style="width:0"></i></div>
+    <div class="row"><span class="muted">En attente d'envoi</span><span id="cacheQueue">–</span></div>
+    <div class="row"><span class="muted">En cours d'envoi</span><span id="cacheUp">–</span></div>
+    <div class="row"><span class="muted">Erreurs</span><span id="cacheErr">–</span></div>
+  </section>
+  <section>
+    <h2>Google Drive</h2>
+    <div class="big" id="driveBig">–</div>
+    <div class="bar"><i id="driveBar" style="width:0"></i></div>
+    <div class="muted" id="driveSub"></div>
+  </section>
+
+  <section>
+    <h2>Processeur</h2>
+    <svg class="spark" id="cpuSpark" viewBox="0 0 300 90" preserveAspectRatio="none"></svg>
+    <div class="legend">
+      <span><b style="background:var(--s1)"></b>Chiffrement + envoi (rclone) <span id="cpuR">–</span></span>
+      <span><b style="background:var(--s2)"></b>Réception SMB <span id="cpuS">–</span></span>
+      <span><b style="background:var(--s3)"></b>Total <span id="cpuT">–</span></span>
+    </div>
+  </section>
+  <section>
+    <h2>Réseau</h2>
+    <svg class="spark" id="netSpark" viewBox="0 0 300 90" preserveAspectRatio="none"></svg>
+    <div class="legend">
+      <span><b style="background:var(--s1)"></b>Sortant vers Drive <span id="netTx">–</span></span>
+      <span><b style="background:var(--s2)"></b>Entrant du NAS <span id="netRx">–</span></span>
+    </div>
+  </section>
+  <section>
+    <h2>Mémoire et disque</h2>
+    <div class="row"><span class="muted">RAM du conteneur</span><span id="memAll">–</span></div>
+    <div class="bar"><i id="memBar" style="width:0"></i></div>
+    <div class="row"><span class="muted">rclone</span><span id="memR">–</span></div>
+    <div class="row"><span class="muted">Samba</span><span id="memS">–</span></div>
+    <div class="row"><span class="muted">Disque du cache</span><span id="diskAll">–</span></div>
+    <div class="bar"><i id="diskBar" style="width:0"></i></div>
+  </section>
+
+  <section class="wide">
+    <h2>Envois en cours</h2>
+    <div class="scroll"><table><thead><tr><th>Fichier (nom en clair)</th><th class="n">Taille</th><th class="n">Progression</th><th class="n">Débit</th></tr></thead>
+    <tbody id="transfers"><tr><td colspan="4" class="muted">Aucun envoi</td></tr></tbody></table></div>
+  </section>
+
+  <section class="wide">
+    <h2>Restaurer</h2>
+    <div class="muted" style="margin-bottom:8px">Les fichiers sont déchiffrés vers le dossier de restauration de la passerelle.</div>
+    <div id="crumbs" style="margin-bottom:6px"></div>
+    <div class="scroll"><table><thead><tr><th>Nom</th><th class="n">Taille</th><th class="n">Modifié</th><th></th></tr></thead>
+    <tbody id="browser"></tbody></table></div>
+    <h2 style="margin-top:14px">Tâches de restauration</h2>
+    <div class="scroll"><table><tbody id="jobs"><tr><td class="muted">Aucune</td></tr></tbody></table></div>
+  </section>
+
+  <section class="wide">
+    <h2>Journal</h2>
+    <pre id="logs">–</pre>
+  </section>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+const fmtB = (b) => { if (b == null || isNaN(b)) return '–'; const u = ['o','Ko','Mo','Go','To']; let i = 0; b = Number(b);
+  while (b >= 1000 && i < u.length - 1) { b /= 1000; i++; } return `${b.toFixed(b < 10 && i ? 1 : 0)} ${u[i]}`; };
+const fmtRate = (b) => `${fmtB(b)}/s`;
+const pct = (a, b) => (b ? Math.min(100, (100 * a) / b) : 0);
+const setBar = (id, p, warnAt = 80) => { const el = $(id); el.style.width = `${p}%`;
+  el.style.background = p >= 95 ? 'var(--bad)' : p >= warnAt ? 'var(--warn)' : 'var(--accent)'; };
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+async function api(p, opts) { const r = await fetch(p, opts); const j = await r.json(); if (!r.ok) throw new Error(j.error); return j; }
+
+function spark(svg, series, max) {
+  const n = Math.max(...series.map((s) => s.values.length), 2);
+  const top = max || Math.max(1, ...series.flatMap((s) => s.values)) * 1.1;
+  svg.innerHTML = `<line x1="0" y1="89.5" x2="300" y2="89.5" stroke="var(--line)"/>` + series.map((s) => {
+    const pts = s.values.map((v, i) => `${(i * 300) / (n - 1)},${88 - (v / top) * 84}`).join(' ');
+    return `<polyline points="${pts}" fill="none" stroke="${s.color}" stroke-width="1.6" vector-effect="non-scaling-stroke"/>`;
+  }).join('');
+}
+
+async function refreshStatus() {
+  try {
+    const s = await api('/api/status');
+    const svc = (ok, name) => `<span class="pill ${ok ? 'ok' : 'bad'}">${name} ${ok ? 'actif' : 'arrêté'}</span>`;
+    $('services').innerHTML = `${svc(s.services.rclone, 'Chiffrement')} ${svc(s.services.samba, 'Partage SMB')}`;
+
+    const d = s.daily, p = pct(d.sent, d.limit);
+    $('dailyBig').textContent = `${fmtB(d.sent)} / ${fmtB(d.limit)}`; setBar('dailyBar', p, 85);
+    $('dailySub').textContent = p >= 95 ? 'Quota presque atteint, les envois reprendront demain.' : `${(100 - p).toFixed(0)} % restant aujourd'hui`;
+
+    const c = s.cache;
+    if (c) {
+      $('cacheBig').textContent = `${fmtB(c.bytesUsed)} utilisés`;
+      $('cacheQueue').textContent = c.uploadsQueued ?? '–'; $('cacheUp').textContent = c.uploadsInProgress ?? '–';
+      $('cacheErr').textContent = c.erroredFiles ?? 0; $('cacheErr').className = c.erroredFiles ? 'bad' : '';
+    }
+    if (s.drive?.total) {
+      $('driveBig').textContent = `${fmtB(s.drive.used)} / ${fmtB(s.drive.total)}`;
+      setBar('driveBar', pct(s.drive.used, s.drive.total)); $('driveSub').textContent = `${fmtB(s.drive.free)} libres`;
+    }
+    const tr = s.transfers?.transferring || [];
+    $('transfers').innerHTML = tr.length ? tr.map((t) => `<tr><td>${esc(t.name)}</td><td class="n">${fmtB(t.size)}</td>
+      <td class="n">${t.percentage ?? 0} %</td><td class="n">${fmtRate(t.speed)}</td></tr>`).join('')
+      : '<tr><td colspan="4" class="muted">Aucun envoi</td></tr>';
+    window.__cacheMax = s.cacheMax;
+  } catch (e) { $('services').innerHTML = `<span class="pill bad">API injoignable : ${esc(e.message)}</span>`; }
+}
+
+async function refreshResources() {
+  try {
+    const r = await api('/api/resources'), h = r.history, last = h[h.length - 1] || {};
+    spark($('cpuSpark'), [
+      { values: h.map((x) => x.cpu), color: 'var(--s3)' },
+      { values: h.map((x) => x.samba), color: 'var(--s2)' },
+      { values: h.map((x) => x.rclone), color: 'var(--s1)' },
+    ], 100);
+    $('cpuR').textContent = `${(last.rclone ?? 0).toFixed(0)} %`; $('cpuS').textContent = `${(last.samba ?? 0).toFixed(0)} %`;
+    $('cpuT').textContent = `${(last.cpu ?? 0).toFixed(0)} % sur ${r.cores} cœurs`;
+    spark($('netSpark'), [{ values: h.map((x) => x.rx), color: 'var(--s2)' }, { values: h.map((x) => x.tx), color: 'var(--s1)' }]);
+    $('netTx').textContent = fmtRate(last.tx); $('netRx').textContent = fmtRate(last.rx);
+    $('memAll').textContent = `${fmtB(r.mem.used)} / ${fmtB(r.mem.total)}`; setBar('memBar', pct(r.mem.used, r.mem.total));
+    $('memR').textContent = fmtB(last.rcloneRss); $('memS').textContent = fmtB(last.sambaRss);
+    if (r.cacheDisk) { const used = r.cacheDisk.total - r.cacheDisk.free;
+      $('diskAll').textContent = `${fmtB(used)} / ${fmtB(r.cacheDisk.total)}`; setBar('diskBar', pct(used, r.cacheDisk.total));
+      setBar('cacheBar', pct(used, r.cacheDisk.total)); }
+  } catch {}
+}
+
+let cwd = '';
+async function browse(p) {
+  cwd = p;
+  const parts = p ? p.split('/') : [];
+  $('crumbs').innerHTML = `<a data-p="">Drive chiffré</a>` + parts.map((x, i) =>
+    ` / <a data-p="${esc(parts.slice(0, i + 1).join('/'))}">${esc(x)}</a>`).join('');
+  try {
+    const { items } = await api(`/api/list?path=${encodeURIComponent(p)}`);
+    items.sort((a, b) => (b.IsDir - a.IsDir) || a.Name.localeCompare(b.Name));
+    $('browser').innerHTML = items.map((it) => `<tr>
+      <td>${it.IsDir ? `<a data-p="${esc(it.Path)}">📁 ${esc(it.Name)}</a>` : esc(it.Name)}</td>
+      <td class="n">${it.IsDir ? '' : fmtB(it.Size)}</td>
+      <td class="n">${new Date(it.ModTime).toLocaleString('fr-FR')}</td>
+      <td class="n"><button data-r="${esc(it.Path)}" data-d="${it.IsDir ? 1 : 0}">Restaurer</button></td></tr>`).join('')
+      || '<tr><td colspan="4" class="muted">Dossier vide</td></tr>';
+  } catch (e) { $('browser').innerHTML = `<tr><td colspan="4" class="bad">${esc(e.message)}</td></tr>`; }
+}
+document.addEventListener('click', async (ev) => {
+  const a = ev.target.closest('[data-p]'); if (a) return browse(a.dataset.p);
+  const b = ev.target.closest('[data-r]');
+  if (b) { b.disabled = true; b.textContent = 'Lancé';
+    try { await api('/api/restore', { method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ path: b.dataset.r, isDir: b.dataset.d === '1' }) }); refreshJobs(); }
+    catch (e) { b.textContent = 'Échec'; alert(e.message); } }
+});
+async function refreshJobs() {
+  try { const { jobs } = await api('/api/jobs');
+    $('jobs').innerHTML = jobs.length ? jobs.map((j) => `<tr><td>Tâche ${j.id}</td>
+      <td>${j.finished ? (j.success ? '<span class="ok">Terminée</span>' : `<span class="bad">Échec : ${esc(j.error)}</span>`) : 'En cours…'}</td>
+      <td class="n muted">${new Date(j.startTime).toLocaleString('fr-FR')}</td></tr>`).join('')
+      : '<tr><td class="muted">Aucune</td></tr>'; } catch {}
+}
+async function refreshLogs() { try { const { text } = await api('/api/logs'); const el = $('logs');
+  const atEnd = el.scrollTop + el.clientHeight >= el.scrollHeight - 20; el.textContent = text; if (atEnd) el.scrollTop = el.scrollHeight; } catch {} }
+
+refreshStatus(); refreshResources(); refreshLogs(); refreshJobs(); browse('');
+setInterval(refreshStatus, 3000); setInterval(refreshResources, 2000);
+setInterval(refreshLogs, 5000); setInterval(refreshJobs, 5000);
+</script>
+</body>
+</html>

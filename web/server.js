@@ -1,0 +1,190 @@
+// Interface web de la passerelle. Node 18+, aucune dependance.
+// Parle a l'API rc de rclone (127.0.0.1:5572) et ne l'expose jamais directement.
+'use strict';
+const http = require('http');
+const fs = require('fs');
+const path = require('path');
+const { execFile } = require('child_process');
+
+const PORT = Number(process.env.WEB_PORT || 8080);
+const PASSWORD = process.env.WEB_PASSWORD;
+const RC = process.env.RC_URL || 'http://127.0.0.1:5572';
+const LOG_FILE = process.env.LOG_FILE || '/var/log/rclone-gateway.log';
+const RESTORE_ROOT = process.env.RESTORE_ROOT || '/restore';
+const STATE_FILE = process.env.STATE_FILE || '/var/lib/passerelle/daily.json';
+const DAILY_LIMIT = 750e9; // quota d'envoi Google Drive par jour
+
+if (!PASSWORD) { console.error('WEB_PASSWORD manquant'); process.exit(1); }
+
+async function rc(cmd, body = {}) {
+  const r = await fetch(`${RC}/${cmd}`, {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
+  });
+  const j = await r.json();
+  if (!r.ok) throw new Error(j.error || `rc ${cmd} ${r.status}`);
+  return j;
+}
+
+// --- Compteur d'octets envoyes aujourd'hui (survit aux redemarrages de rclone) ---
+const today = () => new Date().toLocaleDateString('sv'); // AAAA-MM-JJ, heure locale
+let daily = { date: today(), sent: 0, lastBytes: 0 };
+try { daily = { ...daily, ...JSON.parse(fs.readFileSync(STATE_FILE, 'utf8')) }; } catch {}
+async function sampleDaily() {
+  try {
+    const { bytes = 0 } = await rc('core/stats');
+    if (daily.date !== today()) daily = { date: today(), sent: 0, lastBytes: bytes };
+    // si rclone a redemarre, son compteur repart de zero
+    const delta = bytes >= daily.lastBytes ? bytes - daily.lastBytes : bytes;
+    daily.sent += delta; daily.lastBytes = bytes;
+    fs.mkdirSync(path.dirname(STATE_FILE), { recursive: true });
+    fs.writeFileSync(STATE_FILE, JSON.stringify(daily));
+  } catch {}
+}
+setInterval(sampleDaily, 30_000); sampleDaily();
+
+// --- Ressources : CPU (systeme, rclone, samba), RAM, disque du cache, debit reseau ---
+const os = require('os');
+const TICK = 100; // USER_HZ sous Linux
+const readNum = (f) => { try { return fs.readFileSync(f, 'utf8'); } catch { return ''; } };
+function cpuTotal() {
+  const [, ...v] = readNum('/proc/stat').split('\n')[0].trim().split(/\s+/);
+  const n = v.map(Number); return { idle: n[3] + (n[4] || 0), total: n.reduce((a, b) => a + b, 0) };
+}
+function procTicks(name) { // somme utime+stime et RSS des processus portant ce nom
+  let t = 0, rss = 0;
+  for (const pid of fs.readdirSync('/proc').filter((d) => /^\d+$/.test(d))) {
+    const s = readNum(`/proc/${pid}/stat`); const i = s.lastIndexOf(')');
+    if (i < 0 || s.slice(s.indexOf('(') + 1, i) !== name) continue;
+    const f = s.slice(i + 2).split(' ');
+    t += Number(f[11]) + Number(f[12]); rss += Number(f[21]) * 4096;
+  }
+  return { t, rss };
+}
+function netBytes() {
+  let rx = 0, tx = 0;
+  for (const l of readNum('/proc/net/dev').split('\n').slice(2)) {
+    const [name, rest] = l.split(':'); if (!rest || name.trim() === 'lo') continue;
+    const f = rest.trim().split(/\s+/).map(Number); rx += f[0]; tx += f[8];
+  }
+  return { rx, tx };
+}
+function memInfo() {
+  const m = Object.fromEntries(readNum('/proc/meminfo').split('\n').filter(Boolean)
+    .map((l) => { const [k, v] = l.split(':'); return [k, parseInt(v, 10) * 1024]; }));
+  return { total: m.MemTotal, used: m.MemTotal - m.MemAvailable };
+}
+const history = []; let prev = null;
+function sampleResources() {
+  const now = Date.now(), cpu = cpuTotal(), rcl = procTicks('rclone'), smb = procTicks('smbd'), net = netBytes();
+  if (prev) {
+    const dt = (now - prev.now) / 1000, dTotal = cpu.total - prev.cpu.total || 1, ncpu = os.cpus().length;
+    history.push({
+      t: now,
+      cpu: 100 * (1 - (cpu.idle - prev.cpu.idle) / dTotal),
+      rclone: (100 * (rcl.t - prev.rcl.t)) / TICK / dt / ncpu, // rclone = chiffrement + envoi
+      samba: (100 * (smb.t - prev.smb.t)) / TICK / dt / ncpu,
+      rx: (net.rx - prev.net.rx) / dt, tx: (net.tx - prev.net.tx) / dt,
+      rcloneRss: rcl.rss, sambaRss: smb.rss,
+    });
+    if (history.length > 180) history.shift(); // 6 minutes a 2 s
+  }
+  prev = { now, cpu, rcl, smb, net };
+}
+setInterval(sampleResources, 2000); sampleResources();
+async function diskInfo(p) {
+  try { const s = await fs.promises.statfs(p); return { total: s.blocks * s.bsize, free: s.bavail * s.bsize }; }
+  catch { return null; }
+}
+
+const serviceActive = (name) => new Promise((res) =>
+  execFile('systemctl', ['is-active', name], (_e, out) => res(String(out).trim() === 'active')));
+
+function safeRel(p = '') {
+  const n = path.posix.normalize('/' + String(p)).slice(1);
+  if (n.split('/').includes('..')) throw new Error('chemin invalide');
+  return n.replace(/\/$/, '');
+}
+
+function tail(file, lines) {
+  try {
+    const st = fs.statSync(file); const size = Math.min(st.size, 256 * 1024);
+    const fd = fs.openSync(file, 'r'); const buf = Buffer.alloc(size);
+    fs.readSync(fd, buf, 0, size, st.size - size); fs.closeSync(fd);
+    return buf.toString('utf8').split('\n').slice(-lines).join('\n');
+  } catch (e) { return `journal illisible : ${e.message}`; }
+}
+
+const routes = {
+  'GET /api/status': async () => {
+    const [vfs, stats, about, rcloneUp, smbUp] = await Promise.all([
+      rc('vfs/stats').catch(() => null),
+      rc('core/stats').catch(() => null),
+      rc('operations/about', { fs: 'gdrive:' }).catch(() => null),
+      serviceActive('rclone-gateway'), serviceActive('smbd'),
+    ]);
+    return {
+      services: { rclone: rcloneUp, samba: smbUp },
+      cache: vfs?.diskCache ?? null,
+      transfers: stats ? { speed: stats.speed, transferring: stats.transferring ?? [], errors: stats.errors, lastError: stats.lastError } : null,
+      daily: { date: daily.date, sent: daily.sent, limit: DAILY_LIMIT },
+      drive: about,
+    };
+  },
+  'GET /api/resources': async () => ({
+    cores: os.cpus().length,
+    mem: memInfo(),
+    cacheDisk: await diskInfo(process.env.CACHE_DIR || '/cache'),
+    history,
+  }),
+  'GET /api/logs': async () => ({ text: tail(LOG_FILE, 300) }),
+  'GET /api/list': async (q) => {
+    const remote = safeRel(q.get('path'));
+    const { list } = await rc('operations/list', { fs: 'secret:', remote });
+    return { path: remote, items: list.map(({ Name, Path, Size, ModTime, IsDir }) => ({ Name, Path, Size, ModTime, IsDir })) };
+  },
+  'POST /api/restore': async (_q, body) => {
+    const src = safeRel(body.path);
+    const dst = safeRel(body.dest || src);
+    const job = body.isDir
+      ? await rc('sync/copy', { srcFs: `secret:${src}`, dstFs: path.posix.join(RESTORE_ROOT, dst), _async: true })
+      : await rc('operations/copyfile', { srcFs: 'secret:', srcRemote: src, dstFs: RESTORE_ROOT, dstRemote: dst, _async: true });
+    return { jobid: job.jobid };
+  },
+  'GET /api/jobs': async () => {
+    const { jobids = [] } = await rc('job/list');
+    const jobs = await Promise.all(jobids.slice(-20).map((jobid) => rc('job/status', { jobid }).catch(() => null)));
+    return { jobs: jobs.filter(Boolean).reverse() };
+  },
+};
+
+function authorized(req) {
+  const h = req.headers.authorization || '';
+  const [, b64] = h.split(' ');
+  const pass = b64 ? Buffer.from(b64, 'base64').toString().split(':').slice(1).join(':') : '';
+  const a = Buffer.from(pass), b = Buffer.from(PASSWORD);
+  return a.length === b.length && require('crypto').timingSafeEqual(a, b);
+}
+
+http.createServer(async (req, res) => {
+  if (!authorized(req)) {
+    res.writeHead(401, { 'WWW-Authenticate': 'Basic realm="passerelle"' }); return res.end();
+  }
+  const url = new URL(req.url, 'http://x');
+  if (req.method === 'GET' && url.pathname === '/') {
+    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+    return fs.createReadStream(path.join(__dirname, 'index.html')).pipe(res);
+  }
+  const handler = routes[`${req.method} ${url.pathname}`];
+  if (!handler) { res.writeHead(404); return res.end(); }
+  try {
+    let body = {};
+    if (req.method === 'POST') {
+      let raw = ''; for await (const c of req) { raw += c; if (raw.length > 1e5) throw new Error('trop gros'); }
+      body = JSON.parse(raw || '{}');
+    }
+    const out = await handler(url.searchParams, body);
+    res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify(out));
+  } catch (e) {
+    res.writeHead(500, { 'content-type': 'application/json' }); res.end(JSON.stringify({ error: e.message }));
+  }
+}).listen(PORT, () => console.log(`interface sur :${PORT}`));

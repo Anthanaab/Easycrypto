@@ -1,0 +1,12 @@
+[Unit]
+Description=Interface web de la passerelle de chiffrement
+After=rclone-gateway.service
+
+[Service]
+EnvironmentFile=/etc/passerelle/web.env
+Environment=CACHE_DIR=/cache RESTORE_ROOT=/restore
+ExecStart=/usr/bin/node /opt/passerelle/web/server.js
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target
