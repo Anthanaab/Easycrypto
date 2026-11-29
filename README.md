@@ -4,12 +4,24 @@ Le NAS ecrit sur le partage SMB `\\<ip-du-lxc>\backup`. Chaque fichier passe par
 cache local borne, est chiffre par rclone crypt (XSalsa20-Poly1305, noms chiffres)
 puis envoye sur Google Drive. Drive ne voit jamais rien en clair.
 
-## Cote Proxmox
+## Installation en une ligne (sur l'hote Proxmox)
+Lance en root sur l'hote Proxmox VE. Le script cree un LXC Debian 12 avec le prochain ID libre,
+FUSE active et un disque de cache de 250 Go, puis installe Easycrypto dedans.
+```
+export GH_TOKEN=<jeton GitHub en lecture seule sur ce depot>
+bash -c "$(curl -fsSL -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github.raw" https://api.github.com/repos/Anthanaab/Easycrypto/contents/proxmox/easycrypto-lxc.sh)"
+```
+Le jeton n'est necessaire que tant que le depot est prive. Chaque question a une valeur par defaut
+(Entree pour l'accepter) ; les variables `CACHE_SIZE`, `ROOT_STORAGE`, `IP`, etc. permettent un mode non interactif.
+
+## Installation manuelle
+
+### Cote Proxmox
 - LXC Debian 12, non privilegie, 2 vCPU, 2 Go de RAM.
 - Options > Features : cocher **FUSE**.
 - Ajouter un mount point d'environ 250 Go sur `/cache` (le cache des envois).
 
-## Dans le LXC
+### Dans le LXC
 1. Recuperer le depot puis lancer l'installation :
    ```
    apt-get install -y git
