@@ -34,7 +34,7 @@ Le jeton n'est necessaire que tant que le depot est prive. Chaque question a une
    - remote `secret` de type crypt sur `gdrive:unas-backup`, noms chiffres, deux mots de passe forts.
    - **Garde ces deux mots de passe hors du LXC** (gestionnaire + papier) : sans eux, rien n'est restaurable.
 3. `/etc/passerelle/rclone.conf` en chmod 600, puis `smbpasswd -a unas`.
-4. `systemctl enable --now rclone-gateway smbd passerelle-web`.
+4. `systemctl enable --now rclone-gateway smbd`.
 5. Sur l'UNAS : job de backup vers un serveur SMB, partage `backup`, utilisateur `unas`.
 
 ## Suivi et restauration

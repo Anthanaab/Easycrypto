@@ -105,7 +105,7 @@ Etapes restantes (dans le conteneur : pct enter $CTID)
        Garde ces deux mots de passe hors du conteneur : sans eux, rien n'est restaurable.
   2. cp ~/.config/rclone/rclone.conf /etc/passerelle/rclone.conf && chmod 600 /etc/passerelle/rclone.conf
   3. smbpasswd -a unas
-  4. systemctl enable --now rclone-gateway smbd passerelle-web
+  4. systemctl enable --now rclone-gateway smbd
 
 Interface web : http://$CT_IP:8080  (mot de passe : $WEB_PW)
 Partage pour l'UNAS : \\\\$CT_IP\\backup  (utilisateur : unas)

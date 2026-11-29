@@ -24,9 +24,11 @@ X
 [ -f /etc/passerelle/web.env ] || { echo "WEB_PASSWORD=$(head -c 18 /dev/urandom | base64)" > /etc/passerelle/web.env; chmod 600 /etc/passerelle/web.env; }
 [ -f /etc/passerelle/env ] || printf 'CACHE_MAX=200G\nBWLIMIT=8M\n' > /etc/passerelle/env
 systemctl daemon-reload
+# L'interface web demarre tout de suite, meme avant la config rclone
+systemctl enable --now passerelle-web
 echo
 echo "Reste a faire :"
 echo " 1. copier ton rclone.conf dans /etc/passerelle/rclone.conf (chmod 600)"
 echo " 2. smbpasswd -a unas"
-echo " 3. systemctl enable --now rclone-gateway smbd passerelle-web"
+echo " 3. systemctl enable --now rclone-gateway smbd"
 echo " 4. interface sur http://<ip-du-lxc>:8080, mot de passe dans /etc/passerelle/web.env"
