@@ -69,10 +69,46 @@
 </header>
 <div id="wizard" class="wiz" hidden>
   <section class="step" id="st1">
-    <h2>1. Connecter Google Drive</h2>
+    <h2>1. Connecter le stockage cloud <span id="provName" class="muted"></span></h2>
     <div id="st1warn" class="alert" hidden>Tu utilises le client Google partagé de rclone, que Google retire en 2026 :
       la passerelle cessera d'envoyer quand il sera coupé. <a id="st1redo">Configurer mon propre client Google</a></div>
+    <p><a id="changeProv" hidden>Changer de fournisseur ou refaire la connexion</a></p>
     <div id="st1body">
+      <label>Fournisseur
+        <select id="provSel">
+          <option value="drive">Google Drive</option><option value="onedrive">OneDrive</option>
+          <option value="dropbox">Dropbox</option><option value="pcloud">pCloud</option>
+          <option value="protondrive">Proton Drive (bêta)</option><option value="b2">Backblaze B2</option><option value="s3">Stockage compatible S3 (AWS, Wasabi, Scaleway, R2…)</option>
+        </select></label>
+      <div id="switchBox" class="alert" hidden>Tes sauvegardes actuelles sont chez <b id="switchFrom"></b>. Changer de fournisseur
+        <b>repart d'une sauvegarde vide</b> chez le nouveau (les clés restent les mêmes, rien n'est effacé chez l'ancien).
+        <label><input type="checkbox" id="switchOk"> J'ai compris, changer de fournisseur</label></div>
+      <div id="pcloudBox" hidden><label>Région du compte pCloud <select id="pcloudRegion"><option value="eu">Europe</option><option value="us">États-Unis</option></select></label></div>
+      <div id="keysBox" hidden>
+        <div id="s3Fields">
+          <label>Service <select id="s3prov"><option value="AWS">Amazon S3</option><option value="Wasabi">Wasabi</option><option value="Scaleway">Scaleway</option>
+            <option value="Cloudflare">Cloudflare R2</option><option value="IDrive">IDrive e2</option><option value="Other">Autre (compatible S3)</option></select></label>
+          <label>Clé d'accès<input type="text" id="s3ak" autocomplete="off"></label>
+          <label>Clé secrète<input type="password" id="s3sk" autocomplete="off"></label>
+          <label>Adresse du service (endpoint, vide pour Amazon)<input type="text" id="s3ep" placeholder="s3.fr-par.scw.cloud"></label>
+          <label>Région (facultatif)<input type="text" id="s3rg" placeholder="fr-par"></label>
+        </div>
+        <div id="b2Fields">
+          <label>keyID de la clé d'application<input type="text" id="b2id" autocomplete="off"></label>
+          <label>Clé d'application<input type="password" id="b2key" autocomplete="off"></label>
+        </div>
+        <div id="protonFields">
+          <div class="alert">Le module Proton Drive de rclone est en <b>bêta</b> : Proton n'a pas d'API publique, il peut casser après une mise à jour chez Proton,
+            et les envois sont plus lents. Pour 4 To, préfère un autre fournisseur, ou garde Proton en copie secondaire.</div>
+          <label>Adresse Proton<input type="text" id="pmUser" autocomplete="off"></label>
+          <label>Mot de passe Proton<input type="password" id="pmPass" autocomplete="off"></label>
+          <label>Code 2FA (si activée, à saisir juste avant de cliquer)<input type="text" id="pmOtp" autocomplete="off" inputmode="numeric"></label>
+          <label>Mot de passe de boîte aux lettres (seulement en mode deux mots de passe)<input type="password" id="pmMbx" autocomplete="off"></label>
+        </div>
+        <label id="bucketLbl">Bucket (créé s'il n'existe pas)<input type="text" id="bucket" autocomplete="off"></label>
+        <p class="muted" style="font-size:12px" id="bucketTip">Conseil : une clé limitée à ce bucket. Évite le verrouillage d'objets (Object Lock) tant que tu n'en as pas besoin.</p>
+        <p><button class="primary" id="keysConnect">Connecter</button></p>
+      </div>
       <details id="clientHelp" open>
         <summary><b>Ton propre client Google</b> (recommandé, 10 minutes, une seule fois)</summary>
         <ol>
@@ -86,14 +122,14 @@
         <label>Code secret du client<input type="password" id="gcSecret" autocomplete="off"></label>
         <label class="muted"><input type="checkbox" id="gcShared"> Utiliser le client partagé de rclone (déconseillé, retiré en 2026)</label>
       </details>
-      <p><button class="primary" id="driveStart">Ouvrir la connexion Google</button></p>
+      <p id="oauthBox"><button class="primary" id="driveStart">Ouvrir la connexion</button></p>
       <div id="driveStep2" hidden>
         <ol>
-          <li><a id="googleLink" target="_blank" rel="noopener">Ouvre ce lien Google</a> et autorise l'accès.</li>
-          <li>À la fin, ton navigateur affiche une page d'erreur sur <code>127.0.0.1:53682</code>. C'est normal.</li>
+          <li><a id="googleLink" target="_blank" rel="noopener">Ouvre ce lien de connexion</a> et autorise l'accès.</li>
+          <li>À la fin, ton navigateur affiche une page d'erreur sur <code>127.0.0.1:53682</code> ou <code>localhost:53682</code>. C'est normal.</li>
           <li>Copie l'adresse complète de cette page et colle-la ici :</li>
         </ol>
-        <input type="text" id="driveUrl" placeholder="http://127.0.0.1:53682/?state=…&code=…">
+        <input type="text" id="driveUrl" placeholder="http://127.0.0.1:53682/?state=…&code=… (ou localhost)">
         <button class="primary" id="driveFinish">Valider</button>
       </div>
       <div class="err" id="st1err"></div>
@@ -147,7 +183,7 @@
           <tr><td class="muted">Utilisateur</td><td>unas</td></tr>
           <tr><td class="muted">Mot de passe</td><td>celui de l'étape 3</td></tr>
         </tbody></table>
-        <p class="muted">Commence par un petit dossier pour tester. Les fichiers arrivent chiffrés dans <code id="uiDir"></code> sur ton Drive.</p>
+        <p class="muted">Commence par un petit dossier pour tester. Les fichiers arrivent chiffrés dans <code id="uiDir"></code> chez ton fournisseur cloud.</p>
         <button class="primary" id="toDash">Aller au tableau de bord</button>
       </div>
       <div class="err" id="st4err"></div>
@@ -158,7 +194,7 @@
   <a id="bannerFix">Configure ton propre client Google</a> pour que les envois ne s'arrêtent pas.</div></div>
 <main id="dash">
   <section>
-    <h2>Quota Drive (24 h glissantes)</h2>
+    <h2 id="dailyTitle">Envoyé (24 h glissantes)</h2>
     <div class="big" id="dailyBig">–</div>
     <div class="bar"><i id="dailyBar" style="width:0"></i></div>
     <div class="muted" id="dailySub"></div>
@@ -172,7 +208,7 @@
     <div class="row"><span class="muted">Erreurs</span><span id="cacheErr">–</span></div>
   </section>
   <section>
-    <h2>Google Drive</h2>
+    <h2 id="cloudTitle">Stockage cloud</h2>
     <div class="big" id="driveBig">–</div>
     <div class="bar"><i id="driveBar" style="width:0"></i></div>
     <div class="muted" id="driveSub"></div>
@@ -191,7 +227,7 @@
     <h2>Réseau</h2>
     <svg class="spark" id="netSpark" viewBox="0 0 300 90" preserveAspectRatio="none"></svg>
     <div class="legend">
-      <span><b style="background:var(--s1)"></b>Sortant vers Drive <span id="netTx">–</span></span>
+      <span><b style="background:var(--s1)"></b>Sortant vers le cloud <span id="netTx">–</span></span>
       <span><b style="background:var(--s2)"></b>Entrant du NAS <span id="netRx">–</span></span>
     </div>
   </section>
@@ -214,7 +250,7 @@
   <section>
     <h2>Surveillance</h2>
     <div class="row"><span class="muted">Dernière connexion du NAS</span><span id="monNas">–</span></div>
-    <div class="row"><span class="muted">Dernier envoi vers Drive</span><span id="monUp">–</span></div>
+    <div class="row"><span class="muted">Dernier envoi vers le cloud</span><span id="monUp">–</span></div>
     <div class="row"><span class="muted">Dernier test de restauration</span><span id="monTest">–</span></div>
     <div id="monTestDetail" class="muted" style="font-size:12px"></div>
     <p><button id="runTest">Tester une restauration maintenant</button></p>
@@ -224,7 +260,7 @@
     <h2>Restaurer</h2>
     <div class="choice">
       <button id="modeCur" class="primary">Fichiers actuels</button>
-      <button id="modeTrash">Fichiers supprimés (30 jours)</button>
+      <button id="modeTrash" hidden>Fichiers supprimés (30 jours)</button>
     </div>
     <div class="row" style="justify-content:flex-start;gap:16px;flex-wrap:wrap;margin-bottom:6px">
       <span class="muted">Restaurer vers :</span>
@@ -279,7 +315,7 @@
           <option value="4">Jeudi</option><option value="5">Vendredi</option><option value="6">Samedi</option><option value="0">Dimanche</option></select></label>
         <label>Heure (0 à 23)<input type="text" data-s="restoreTest.hour"></label>
         <label>Nombre de fichiers testés<input type="text" data-s="restoreTest.files"></label>
-        <p class="muted" style="font-size:12px">Chaque fichier est téléchargé et déchiffré en entier. Le chiffrement authentifie chaque bloc : un fichier abîmé sur Drive fait échouer le test et déclenche une alerte.</p>
+        <p class="muted" style="font-size:12px">Chaque fichier est téléchargé et déchiffré en entier. Le chiffrement authentifie chaque bloc : un fichier abîmé dans le cloud fait échouer le test et déclenche une alerte.</p>
         <p><button class="primary" data-save="restoreTest">Enregistrer</button></p>
         <div class="err" id="errRestoreTest"></div>
       </div>
@@ -318,12 +354,20 @@ async function refreshStatus() {
     $('services').innerHTML = `${svc(s.services.rclone, 'Chiffrement')} ${svc(s.services.samba, 'Partage SMB')}`;
 
     const d = s.daily, p = pct(d.sent, d.limit);
+    if (s.provider) { $('cloudTitle').textContent = s.provider.label;
+      if (hasHistory !== s.provider.history) { hasHistory = s.provider.history; $('modeTrash').hidden = !hasHistory; if (!hasHistory && trashMode) setMode(false); } }
+    if (!d.limit) {
+      $('dailyTitle').textContent = 'Envoyé (24 h glissantes)'; $('dailyBig').textContent = fmtB(d.sent); setBar('dailyBar', 0);
+      $('dailySub').textContent = `Pas de limite d'envoi quotidienne chez ${s.provider?.label || 'ce fournisseur'}.`;
+    } else {
+    $('dailyTitle').textContent = 'Quota Drive (24 h glissantes)';
     $('dailyBig').textContent = `${fmtB(d.sent)} / ${fmtB(d.limit)}`; setBar('dailyBar', p, 85);
     const rel = d.nextRelease ? new Date(d.nextRelease).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }) : null;
     $('dailySub').textContent = (p >= 95 ? 'Limite presque atteinte : Google refusera les envois un moment. '
       : `${(100 - p).toFixed(0)} % disponibles. `)
       + (rel ? `De la marge se libère vers ${rel}. ` : '')
       + 'Google n\'a pas d\'heure fixe de remise à zéro : il compte sur 24 h glissantes.';
+    }
 
     const c = s.cache;
     if (c) {
@@ -363,12 +407,12 @@ async function refreshResources() {
   } catch {}
 }
 
-let cwd = '', trashMode = false;
+let cwd = '', trashMode = false, hasHistory = false;
 const target = () => document.querySelector('input[name=target]:checked').value;
 async function browse(p) {
   cwd = p;
   const parts = p ? p.split('/') : [];
-  $('crumbs').innerHTML = `<a data-p="">${trashMode ? 'Corbeille' : 'Drive chiffré'}</a>` + parts.map((x, i) =>
+  $('crumbs').innerHTML = `<a data-p="">${trashMode ? 'Corbeille' : 'Sauvegarde chiffrée'}</a>` + parts.map((x, i) =>
     ` / <a data-p="${esc(parts.slice(0, i + 1).join('/'))}">${esc(x)}</a>`).join('');
   try {
     const { items } = await api(`/api/${trashMode ? 'trash/list' : 'list'}?path=${encodeURIComponent(p)}`);
@@ -377,7 +421,7 @@ async function browse(p) {
       <td>${it.IsDir ? `<a data-p="${esc(it.Path)}">📁 ${esc(it.Name)}</a>` : esc(it.Name)}</td>
       <td class="n">${it.IsDir ? '' : fmtB(it.Size)}</td>
       <td class="n">${new Date(it.ModTime).toLocaleString('fr-FR')}</td>
-      <td class="n">${!it.IsDir && !trashMode ? `<button data-v="${esc(it.Path)}">Versions</button> ` : ''}<button data-r="${esc(it.Path)}" data-d="${it.IsDir ? 1 : 0}">Restaurer</button></td></tr>`).join('')
+      <td class="n">${!it.IsDir && !trashMode && hasHistory ? `<button data-v="${esc(it.Path)}">Versions</button> ` : ''}<button data-r="${esc(it.Path)}" data-d="${it.IsDir ? 1 : 0}">Restaurer</button></td></tr>`).join('')
       || `<tr><td colspan="4" class="muted">${trashMode ? 'Rien dans la corbeille ici' : 'Dossier vide'}</td></tr>`;
   } catch (e) { $('browser').innerHTML = `<tr><td colspan="4"><span class="bad">${esc(e.message)}</span>
       · <a data-p="${esc(p)}">Réessayer</a></td></tr>`; }
@@ -471,7 +515,17 @@ setInterval(refreshLogs, 5000); setInterval(refreshJobs, 5000);
 
 // ---------- Assistant de configuration ----------
 const post = (p, body) => api(p, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body || {}) });
-let setup = null, forceWizard = false, keysShown = false, redoDrive = false;
+let setup = null, forceWizard = false, keysShown = false, redoDrive = false, provTouched = false;
+function updateProv() {
+  const t = $('provSel').value, keys = t === 'b2' || t === 's3' || t === 'protondrive';
+  $('protonFields').hidden = t !== 'protondrive'; $('bucketLbl').hidden = $('bucketTip').hidden = t === 'protondrive';
+  $('clientHelp').hidden = t !== 'drive'; $('pcloudBox').hidden = t !== 'pcloud';
+  $('keysBox').hidden = !keys; $('oauthBox').hidden = keys; if (keys) $('driveStep2').hidden = true;
+  $('s3Fields').hidden = t !== 's3'; $('b2Fields').hidden = t !== 'b2';
+  const sw = setup && setup.crypt && setup.provider && setup.provider.type !== t;
+  $('switchBox').hidden = !sw; if (sw) $('switchFrom').textContent = setup.provider.label;
+}
+$('provSel').onchange = () => { provTouched = true; $('driveStep2').hidden = true; updateProv(); };
 function busy(btn, on, label) { btn.disabled = on; if (label) btn.textContent = label; }
 function fail(id, e) { $(id).textContent = e.message || String(e); }
 function showWizard(on) { $('wizard').hidden = !on; $('dash').hidden = on; }
@@ -484,7 +538,11 @@ async function loadSetup() {
     $(id + 'body').hidden = i !== cur;
   });
   $('st1warn').hidden = !(setup.drive && !setup.ownClient);
+  $('provName').textContent = setup.provider ? `(${setup.provider.label})` : '';
+  if (setup.provider && !provTouched) $('provSel').value = setup.provider.type;
+  updateProv();
   if (redoDrive) { $('st1body').hidden = false; $('st1').classList.add('cur'); }
+  $('changeProv').hidden = !(forceWizard && setup.drive && !redoDrive);
   if (setup.running && forceWizard) showUnasInfo();
   const complete = done.every(Boolean);
   $('clientBanner').hidden = !(complete && !setup.ownClient) || forceWizard;
@@ -498,21 +556,35 @@ function showUnasInfo() {
 }
 $('openWiz').onclick = () => { forceWizard = true; loadSetup(); };
 $('bannerFix').onclick = () => $('st1redo').click();
+$('changeProv').onclick = () => { redoDrive = true; loadSetup(); };
 $('st1redo').onclick = () => { forceWizard = true; redoDrive = true; loadSetup(); };
 $('toDash').onclick = () => { forceWizard = false; redoDrive = false; loadSetup(); };
 
 $('driveStart').onclick = async (ev) => {
   $('st1err').textContent = ''; busy(ev.target, true, 'Préparation…');
+  const type = $('provSel').value, isDrive = type === 'drive';
   const shared = $('gcShared').checked, clientId = $('gcId').value.trim(), clientSecret = $('gcSecret').value.trim();
-  if (!shared && !clientId) { fail('st1err', new Error('saisis ton ID client Google, ou coche le client partagé')); busy(ev.target, false); return; }
-  try { const { googleUrl } = await post('/api/setup/drive/start', shared ? {} : { clientId, clientSecret });
+  if (isDrive && !shared && !clientId) { fail('st1err', new Error('saisis ton ID client Google, ou coche le client partagé')); busy(ev.target, false); return; }
+  try { const { googleUrl } = await post('/api/setup/drive/start', { provider: type, confirmSwitch: $('switchOk').checked,
+      ...(isDrive && !shared ? { clientId, clientSecret } : {}) });
     $('googleLink').href = googleUrl; $('driveStep2').hidden = false; window.open(googleUrl, '_blank', 'noopener'); }
   catch (e) { fail('st1err', e); }
-  busy(ev.target, false, 'Relancer la connexion Google');
+  busy(ev.target, false, 'Relancer la connexion');
+};
+$('keysConnect').onclick = async (ev) => {
+  $('st1err').textContent = ''; busy(ev.target, true, 'Connexion…');
+  const type = $('provSel').value;
+  const body = type === 'protondrive' ? { username: $('pmUser').value, password: $('pmPass').value, otp: $('pmOtp').value, mailboxPassword: $('pmMbx').value }
+    : type === 'b2' ? { keyId: $('b2id').value, key: $('b2key').value }
+    : { s3provider: $('s3prov').value, accessKey: $('s3ak').value, secretKey: $('s3sk').value, endpoint: $('s3ep').value, region: $('s3rg').value };
+  try { await post('/api/setup/keys', { provider: type, bucket: $('bucket').value, confirmSwitch: $('switchOk').checked, ...body });
+    redoDrive = false; $('b2key').value = $('s3sk').value = $('pmPass').value = $('pmOtp').value = $('pmMbx').value = ''; await loadSetup(); }
+  catch (e) { fail('st1err', e); }
+  busy(ev.target, false, 'Connecter');
 };
 $('driveFinish').onclick = async (ev) => {
   $('st1err').textContent = ''; busy(ev.target, true, 'Vérification…');
-  try { await post('/api/setup/drive/finish', { url: $('driveUrl').value });
+  try { await post('/api/setup/drive/finish', { url: $('driveUrl').value, pcloudRegion: $('pcloudRegion').value });
     redoDrive = false; $('driveStep2').hidden = true; $('driveUrl').value = $('gcSecret').value = ''; await loadSetup(); }
   catch (e) { fail('st1err', e); }
   busy(ev.target, false, 'Valider');
@@ -528,7 +600,7 @@ $('keysGen').onclick = async (ev) => {
 const keysOk = () => $('kcheck').checked && $('kconfirm').value === $('k1').textContent.slice(0, 6);
 $('kcheck').onchange = $('kconfirm').oninput = () => { $('keysDone').disabled = !keysOk(); };
 $('keysDl').onclick = () => {
-  const txt = `Easycrypto - cles de chiffrement (rclone crypt)\nDossier Drive : ${setup?.cryptDir}\n\nMot de passe 1 : ${$('k1').textContent}\nMot de passe 2 : ${$('k2').textContent}\n\nSans ces deux valeurs, les sauvegardes sont illisibles.\n`;
+  const txt = `Easycrypto - cles de chiffrement (rclone crypt)\nDossier : ${setup?.cryptDir} (${setup?.provider?.label || ''})\n\nMot de passe 1 : ${$('k1').textContent}\nMot de passe 2 : ${$('k2').textContent}\n\nSans ces deux valeurs, les sauvegardes sont illisibles.\n`;
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([txt], { type: 'text/plain' }));
   a.download = 'easycrypto-cles.txt'; a.click();
 };

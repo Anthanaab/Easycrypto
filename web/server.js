@@ -123,7 +123,9 @@ let aboutCache = { at: 0, data: null, pending: null };
 function driveAbout() {
   if (Date.now() - aboutCache.at < 10 * 60_000) return Promise.resolve(aboutCache.data);
   if (!aboutCache.pending) {
-    aboutCache.pending = rc('operations/about', { fs: 'gdrive:' })
+    const cur = require('./provider').current();
+    if (!cur) return Promise.resolve(null);
+    aboutCache.pending = rc('operations/about', { fs: `${cur.remote}:` })
       .then((d) => { aboutCache = { at: Date.now(), data: d, pending: null }; return d; })
       .catch(() => { aboutCache = { at: Date.now() - 9 * 60_000, data: aboutCache.data, pending: null }; return aboutCache.data; });
   }
@@ -160,7 +162,8 @@ const routes = {
       services: { rclone: rcloneUp, samba: smbUp },
       cache: vfs?.diskCache ?? null,
       transfers: stats ? { speed: stats.speed, transferring: stats.transferring ?? [], errors: stats.errors, lastError: stats.lastError } : null,
-      daily: (() => { const { sum, oldest } = sent24h();
+      provider: (() => { const c = require('./provider').current(); return c && { label: c.label, type: c.type, history: c.history }; })(),
+      daily: (() => { const { sum, oldest } = sent24h(); const DAILY_LIMIT = require('./provider').current()?.dailyLimit || 0;
         // la plus ancienne tranche sort de la fenetre 24 h apres son debut
         return { sent: sum, limit: DAILY_LIMIT, nextRelease: oldest != null ? oldest + 25 * HOUR : null }; })(),
       drive: about,

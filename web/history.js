@@ -30,6 +30,7 @@ function cryptOn(remote) {
     + `filename_encryption=${q(c.filename_encryption || 'standard')},directory_name_encryption=${q(c.directory_name_encryption || 'true')}:`;
 }
 function trashFs() {
+  if (require('./provider').current()?.type !== 'drive') throw new Error('la corbeille n\'est disponible qu\'avec Google Drive');
   const c = section('secret'); // remote = gdrive:unas-backup
   const [rem, ...rest] = c.remote.split(':');
   return cryptOn(`${rem},trashed_only=true:${rest.join(':')}`);
@@ -39,7 +40,9 @@ function trashFs() {
 let tok = { value: null, exp: 0 };
 async function accessToken() {
   if (tok.value && Date.now() < tok.exp - 60_000) return tok.value;
-  const g = section('gdrive');
+  const cur = require('./provider').current();
+  if (!cur || cur.type !== 'drive') throw new Error('les anciennes versions ne sont disponibles qu\'avec Google Drive');
+  const g = section(cur.remote);
   if (!g.client_id || !g.client_secret) throw new Error('les anciennes versions demandent ton propre client Google (etape 1 de la configuration)');
   const t = JSON.parse(g.token);
   const r = await fetch('https://oauth2.googleapis.com/token', {

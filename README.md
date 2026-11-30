@@ -47,6 +47,14 @@ pct exec 105 -- bash -c 'curl -fsSL https://github.com/Anthanaab/Easycrypto/arch
 ```
 La configuration (cles, Google Drive, compte SMB) est conservee.
 
+## Fournisseurs cloud
+Choix dans l'assistant (etape 1) : **Google Drive** (par defaut), OneDrive, Dropbox, pCloud,
+**Proton Drive (beta)**, Backblaze B2, ou tout stockage compatible S3 (AWS, Wasabi, Scaleway, Cloudflare R2, IDrive e2...).
+Le chiffrement est identique partout. Specifique a Google Drive : limite de 750 Go/jour (debit bride
+automatiquement), corbeille et anciennes versions dans l'interface. Changer de fournisseur garde les
+memes cles mais repart d'une sauvegarde vide chez le nouveau.
+Proton Drive : module rclone en beta (pas d'API publique chez Proton), plus lent et susceptible de casser.
+
 ## Fonctions de l'interface
 - **HTTPS** sur le port 8443 (certificat auto-signe genere a l'installation ; 8080 redirige).
 - **Alertes** ntfy, Telegram ou e-mail : passerelle arretee, envois en echec, aucune sauvegarde
