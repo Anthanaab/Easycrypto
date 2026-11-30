@@ -10,7 +10,7 @@ TZ_CHANGED=0
 if [[ "$(cat /etc/timezone 2>/dev/null)" != "$TZ_CT" ]]; then
   ln -sf "/usr/share/zoneinfo/$TZ_CT" /etc/localtime && echo "$TZ_CT" > /etc/timezone && TZ_CHANGED=1
 fi
-apt-get install -y samba fuse3 curl unzip jq nodejs
+apt-get install -y samba fuse3 curl unzip jq nodejs openssl
 grep -q '^user_allow_other' /etc/fuse.conf || echo user_allow_other >> /etc/fuse.conf
 # rclone recent (celui de Debian est trop ancien pour certaines options)
 curl -fsSL https://rclone.org/install.sh | bash || true
@@ -32,6 +32,15 @@ X
 if ! pdbedit -L 2>/dev/null | grep -q '^unas:'; then systemctl disable --now smbd nmbd 2>/dev/null || true; fi
 [ -f /etc/passerelle/web.env ] || { echo "WEB_PASSWORD=$(head -c 18 /dev/urandom | base64)" > /etc/passerelle/web.env; chmod 600 /etc/passerelle/web.env; }
 [ -f /etc/passerelle/env ] || printf 'CACHE_MAX=200G\nBWLIMIT=8M\n' > /etc/passerelle/env
+# Certificat HTTPS auto-signe pour l'interface (10 ans), avec l'IP du conteneur
+if [ ! -f /etc/passerelle/tls/cert.pem ]; then
+  mkdir -p /etc/passerelle/tls && chmod 700 /etc/passerelle/tls
+  IP0=$(hostname -I | awk '{print $1}')
+  openssl req -x509 -newkey rsa:2048 -nodes -days 3650 -subj "/CN=easycrypto" \
+    -addext "subjectAltName=IP:${IP0},DNS:$(hostname),DNS:localhost" \
+    -keyout /etc/passerelle/tls/key.pem -out /etc/passerelle/tls/cert.pem 2>/dev/null
+  chmod 600 /etc/passerelle/tls/key.pem
+fi
 systemctl daemon-reload
 # L'interface web demarre tout de suite, meme avant la config rclone
 systemctl enable passerelle-web && systemctl restart passerelle-web
@@ -42,5 +51,6 @@ fi
 IP=$(hostname -I | awk '{print $1}')
 WEB_PW=$(sed -n 's/^WEB_PASSWORD=//p' /etc/passerelle/web.env)
 echo
-echo "Installation terminee. Ouvre http://$IP:8080 pour configurer la passerelle"
+echo "Installation terminee. Ouvre https://$IP:8443 pour configurer la passerelle"
+echo "(certificat auto-signe : accepte l'avertissement du navigateur la premiere fois)"
 echo "(n'importe quel identifiant, mot de passe : $WEB_PW)."

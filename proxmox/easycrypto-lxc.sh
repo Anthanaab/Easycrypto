@@ -99,7 +99,7 @@ echo
 ok "Easycrypto est installe dans le conteneur $CTID ($CT_IP)."
 cat <<FIN
 
-Ouvre http://$CT_IP:8080 pour finir la configuration dans le navigateur
+Ouvre https://$CT_IP:8443 pour finir la configuration dans le navigateur
 (n'importe quel identifiant, mot de passe : $WEB_PW).
 L'assistant connecte Google Drive, cree les cles de chiffrement et le compte SMB,
 puis te donne les informations a saisir sur l'UNAS.

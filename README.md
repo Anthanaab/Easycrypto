@@ -27,7 +27,7 @@ Chaque question a une valeur par defaut
    git clone https://github.com/Anthanaab/Easycrypto.git
    cd Easycrypto && bash install.sh
    ```
-2. Ouvrir `http://<ip-du-lxc>:8080` et suivre l'assistant.
+2. Ouvrir `https://<ip-du-lxc>:8443` et suivre l'assistant.
 
 ## Assistant de configuration (interface web)
 1. **Google Drive** : ouvre le lien Google, autorise, puis colle l'adresse de la page d'erreur
@@ -52,7 +52,7 @@ La configuration (cles, Google Drive, compte SMB) est conservee.
 - Restaurer : `rclone copy secret:<dossier> /destination` depuis n'importe quelle machine qui a le rclone.conf.
 
 ## Interface web
-`http://<ip-du-lxc>:8080` (mot de passe dans `/etc/passerelle/web.env`). A garder sur le reseau local.
+`https://<ip-du-lxc>:8443` (mot de passe dans `/etc/passerelle/web.env`). A garder sur le reseau local.
 - Quota Drive du jour (750 Go), cache local, espace Drive.
 - Ressources : CPU de rclone (chiffrement + envoi), de Samba (reception) et total, RAM, disque du cache, debit entrant et sortant.
 - Envois en cours, avec les noms en clair.

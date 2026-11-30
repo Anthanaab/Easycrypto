@@ -211,7 +211,7 @@ function authorized(req) {
   return a.length === b.length && require('crypto').timingSafeEqual(a, b);
 }
 
-http.createServer(async (req, res) => {
+async function handle(req, res) {
   if (!authorized(req)) {
     res.writeHead(401, { 'WWW-Authenticate': 'Basic realm="passerelle"' }); return res.end();
   }
@@ -233,4 +233,20 @@ http.createServer(async (req, res) => {
   } catch (e) {
     res.writeHead(500, { 'content-type': 'application/json' }); res.end(JSON.stringify({ error: e.message }));
   }
-}).listen(PORT, () => console.log(`interface sur :${PORT}`));
+}
+
+// HTTPS si un certificat est present (genere par install.sh), sinon HTTP simple.
+// Le port HTTP renvoie alors vers HTTPS pour que les anciens liens fonctionnent.
+const TLS_DIR = process.env.TLS_DIR || '/etc/passerelle/tls';
+const HTTPS_PORT = Number(process.env.WEB_HTTPS_PORT || 8443);
+let tls = null;
+try { tls = { key: fs.readFileSync(path.join(TLS_DIR, 'key.pem')), cert: fs.readFileSync(path.join(TLS_DIR, 'cert.pem')) }; } catch {}
+if (tls) {
+  require('https').createServer(tls, handle).listen(HTTPS_PORT, () => console.log(`interface sur https :${HTTPS_PORT}`));
+  http.createServer((req, res) => {
+    const host = (req.headers.host || 'localhost').replace(/:\d+$/, '');
+    res.writeHead(301, { location: `https://${host}:${HTTPS_PORT}${req.url}` }); res.end();
+  }).listen(PORT);
+} else {
+  http.createServer(handle).listen(PORT, () => console.log(`interface sur :${PORT}`));
+}
