@@ -28,7 +28,7 @@ systemctl disable --now smbd nmbd 2>/dev/null || true
 [ -f /etc/passerelle/env ] || printf 'CACHE_MAX=200G\nBWLIMIT=8M\n' > /etc/passerelle/env
 systemctl daemon-reload
 # L'interface web demarre tout de suite, meme avant la config rclone
-systemctl enable --now passerelle-web
+systemctl enable passerelle-web && systemctl restart passerelle-web
 IP=$(hostname -I | awk '{print $1}')
 WEB_PW=$(sed -n 's/^WEB_PASSWORD=//p' /etc/passerelle/web.env)
 echo
