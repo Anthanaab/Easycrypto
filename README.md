@@ -8,10 +8,9 @@ puis envoye sur Google Drive. Drive ne voit jamais rien en clair.
 Lance en root sur l'hote Proxmox VE. Le script cree un LXC Debian 12 avec le prochain ID libre,
 FUSE active et un disque de cache de 250 Go, puis installe Easycrypto dedans.
 ```
-export GH_TOKEN=<jeton GitHub en lecture seule sur ce depot>
-bash -c "$(curl -fsSL -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github.raw" https://api.github.com/repos/Anthanaab/Easycrypto/contents/proxmox/easycrypto-lxc.sh)"
+bash -c "$(curl -fsSL https://raw.githubusercontent.com/Anthanaab/Easycrypto/main/proxmox/easycrypto-lxc.sh)"
 ```
-Le jeton n'est necessaire que tant que le depot est prive. Chaque question a une valeur par defaut
+Chaque question a une valeur par defaut
 (Entree pour l'accepter) ; les variables `CACHE_SIZE`, `ROOT_STORAGE`, `IP`, etc. permettent un mode non interactif.
 
 ## Installation manuelle
@@ -28,7 +27,6 @@ Le jeton n'est necessaire que tant que le depot est prive. Chaque question a une
    git clone https://github.com/Anthanaab/Easycrypto.git
    cd Easycrypto && bash install.sh
    ```
-   (depot prive : identifiant GitHub + jeton d'acces personnel comme mot de passe)
 2. Ouvrir `http://<ip-du-lxc>:8080` et suivre l'assistant.
 
 ## Assistant de configuration (interface web)
@@ -41,6 +39,13 @@ Le jeton n'est necessaire que tant que le depot est prive. Chaque question a une
 4. **Demarrage** du montage chiffre puis de Samba, et infos a saisir sur l'UNAS.
 
 Samba ne demarre jamais sans le montage chiffre (`BindsTo`) : le NAS ne peut pas ecrire en clair sur la passerelle.
+
+## Mise a jour d'un LXC existant
+Sur l'hote Proxmox (remplace 105 par l'ID du conteneur) :
+```
+pct exec 105 -- bash -c 'curl -fsSL https://github.com/Anthanaab/Easycrypto/archive/refs/heads/main.tar.gz -o /root/ec.tgz && rm -rf /opt/easycrypto-src && mkdir -p /opt/easycrypto-src && tar -xzf /root/ec.tgz -C /opt/easycrypto-src --strip-components=1 && cd /opt/easycrypto-src && bash install.sh'
+```
+La configuration (cles, Google Drive, compte SMB) est conservee.
 
 ## Suivi et restauration
 - Envois en attente : `curl -s -X POST 127.0.0.1:5572/vfs/stats | jq .diskCache`

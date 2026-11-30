@@ -12,14 +12,21 @@ const RC = process.env.RC_URL || 'http://127.0.0.1:5572';
 const LOG_FILE = process.env.LOG_FILE || '/var/log/rclone-gateway.log';
 const RESTORE_ROOT = process.env.RESTORE_ROOT || '/restore';
 const STATE_FILE = process.env.STATE_FILE || '/var/lib/passerelle/daily.json';
+const RESTORES_FILE = path.join(path.dirname(STATE_FILE), 'restores.json');
+let restores = [];
+try { restores = JSON.parse(fs.readFileSync(RESTORES_FILE, 'utf8')); } catch {}
+function saveRestores() {
+  try { fs.mkdirSync(path.dirname(RESTORES_FILE), { recursive: true }); fs.writeFileSync(RESTORES_FILE, JSON.stringify(restores)); } catch {}
+}
 const DAILY_LIMIT = 750e9; // quota d'envoi Google Drive par jour
 
 if (!PASSWORD) { console.error('WEB_PASSWORD manquant'); process.exit(1); }
 
 async function rc(cmd, body = {}) {
   const r = await fetch(`${RC}/${cmd}`, {
+    signal: AbortSignal.timeout(60_000),
     method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
-  });
+  }).catch(() => { throw new Error('le service de chiffrement (rclone) ne repond pas'); });
   const j = await r.json();
   if (!r.ok) throw new Error(j.error || `rc ${cmd} ${r.status}`);
   return j;
@@ -148,12 +155,21 @@ const routes = {
     const job = body.isDir
       ? await rc('sync/copy', { srcFs: `secret:${src}`, dstFs: path.posix.join(RESTORE_ROOT, dst), _async: true })
       : await rc('operations/copyfile', { srcFs: 'secret:', srcRemote: src, dstFs: RESTORE_ROOT, dstRemote: dst, _async: true });
+    restores.unshift({ jobid: job.jobid, path: src || '/', dest: path.posix.join(RESTORE_ROOT, dst), start: Date.now() });
+    restores.splice(30); saveRestores();
     return { jobid: job.jobid };
   },
+  // Uniquement les restaurations lancees depuis l'interface : rclone cree aussi un "job"
+  // interne pour chaque appel de supervision, qu'il ne faut pas afficher.
   'GET /api/jobs': async () => {
-    const { jobids = [] } = await rc('job/list');
-    const jobs = await Promise.all(jobids.slice(-20).map((jobid) => rc('job/status', { jobid }).catch(() => null)));
-    return { jobs: jobs.filter(Boolean).reverse() };
+    const jobs = await Promise.all(restores.map(async (r) => {
+      const st = await rc('job/status', { jobid: r.jobid }).catch(() => null);
+      if (st) { r.finished = st.finished; r.success = st.success; r.error = st.error; }
+      else if (!r.finished) { r.finished = true; r.success = false; r.error = 'interrompue (rclone a redemarre)'; }
+      return { ...r };
+    }));
+    saveRestores();
+    return { jobs };
   },
 };
 

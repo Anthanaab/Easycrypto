@@ -22,8 +22,8 @@ cat > /etc/systemd/system/smbd.service.d/after-rclone.conf <<'X'
 BindsTo=rclone-gateway.service
 After=rclone-gateway.service
 X
-# Samba reste coupe tant que l'assistant n'a pas fini la configuration
-systemctl disable --now smbd nmbd 2>/dev/null || true
+# Samba reste coupe tant que l'assistant n'a pas fini la configuration (pas touche lors d'une mise a jour)
+if ! pdbedit -L 2>/dev/null | grep -q '^unas:'; then systemctl disable --now smbd nmbd 2>/dev/null || true; fi
 [ -f /etc/passerelle/web.env ] || { echo "WEB_PASSWORD=$(head -c 18 /dev/urandom | base64)" > /etc/passerelle/web.env; chmod 600 /etc/passerelle/web.env; }
 [ -f /etc/passerelle/env ] || printf 'CACHE_MAX=200G\nBWLIMIT=8M\n' > /etc/passerelle/env
 systemctl daemon-reload

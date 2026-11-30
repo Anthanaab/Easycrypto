@@ -43,12 +43,12 @@ pct status "$CTID" >/dev/null 2>&1 && die "le conteneur $CTID existe deja."
 pvesm status | awk 'NR>1{print $1}' | grep -qx "$ROOT_STORAGE"  || die "stockage $ROOT_STORAGE introuvable."
 pvesm status | awk 'NR>1{print $1}' | grep -qx "$CACHE_STORAGE" || die "stockage $CACHE_STORAGE introuvable."
 
-# --- Recuperation du code (depot prive : GH_TOKEN requis tant qu'il n'est pas public) ---
+# --- Recuperation du code (GH_TOKEN facultatif, utile seulement si le depot redevient prive) ---
 WORK=$(mktemp -d); trap 'rm -rf "$WORK"' EXIT
 msg "Telechargement d'Easycrypto ($BRANCH)"
 AUTH=(); [[ -n "${GH_TOKEN:-}" ]] && AUTH=(-H "Authorization: Bearer $GH_TOKEN")
 curl -fsSL "${AUTH[@]}" -o "$WORK/src.tar.gz" "https://api.github.com/repos/$REPO/tarball/$BRANCH" \
-  || die "telechargement impossible. Depot prive : relance avec GH_TOKEN=<jeton GitHub en lecture>."
+  || die "telechargement impossible. Verifie l'acces a github.com (ou GH_TOKEN si le depot est prive)."
 ok "code recupere"
 
 # --- Modele Debian 12 ---

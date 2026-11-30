@@ -286,7 +286,8 @@ async function browse(p) {
       <td class="n">${new Date(it.ModTime).toLocaleString('fr-FR')}</td>
       <td class="n"><button data-r="${esc(it.Path)}" data-d="${it.IsDir ? 1 : 0}">Restaurer</button></td></tr>`).join('')
       || '<tr><td colspan="4" class="muted">Dossier vide</td></tr>';
-  } catch (e) { $('browser').innerHTML = `<tr><td colspan="4" class="bad">${esc(e.message)}</td></tr>`; }
+  } catch (e) { $('browser').innerHTML = `<tr><td colspan="4"><span class="bad">${esc(e.message)}</span>
+      · <a data-p="${esc(p)}">Réessayer</a></td></tr>`; }
 }
 document.addEventListener('click', async (ev) => {
   const a = ev.target.closest('[data-p]'); if (a) return browse(a.dataset.p);
@@ -298,15 +299,15 @@ document.addEventListener('click', async (ev) => {
 });
 async function refreshJobs() {
   try { const { jobs } = await api('/api/jobs');
-    $('jobs').innerHTML = jobs.length ? jobs.map((j) => `<tr><td>Tâche ${j.id}</td>
-      <td>${j.finished ? (j.success ? '<span class="ok">Terminée</span>' : `<span class="bad">Échec : ${esc(j.error)}</span>`) : 'En cours…'}</td>
-      <td class="n muted">${new Date(j.startTime).toLocaleString('fr-FR')}</td></tr>`).join('')
+    $('jobs').innerHTML = jobs.length ? jobs.map((j) => `<tr><td>${esc(j.path)}<div class="muted">vers ${esc(j.dest)}</div></td>
+      <td>${j.finished ? (j.success ? '<span class="ok">Terminée</span>' : `<span class="bad">Échec : ${esc(j.error || '')}</span>`) : 'En cours…'}</td>
+      <td class="n muted">${new Date(j.start).toLocaleString('fr-FR')}</td></tr>`).join('')
       : '<tr><td class="muted">Aucune</td></tr>'; } catch {}
 }
 async function refreshLogs() { try { const { text } = await api('/api/logs'); const el = $('logs');
   const atEnd = el.scrollTop + el.clientHeight >= el.scrollHeight - 20; el.textContent = text; if (atEnd) el.scrollTop = el.scrollHeight; } catch {} }
 
-refreshStatus(); refreshResources(); refreshLogs(); refreshJobs(); browse('');
+refreshStatus(); refreshResources(); refreshLogs(); refreshJobs();
 setInterval(refreshStatus, 3000); setInterval(refreshResources, 2000);
 setInterval(refreshLogs, 5000); setInterval(refreshJobs, 5000);
 
@@ -327,6 +328,7 @@ async function loadSetup() {
   if (setup.running && forceWizard) showUnasInfo();
   const complete = done.every(Boolean);
   showWizard(!complete || forceWizard);
+  if (complete && !forceWizard) browse(cwd);
   return complete;
 }
 function showUnasInfo() {
@@ -334,7 +336,7 @@ function showUnasInfo() {
   $('unasInfo').hidden = false; $('startBtn').hidden = true;
 }
 $('openWiz').onclick = () => { forceWizard = true; loadSetup(); };
-$('toDash').onclick = () => { forceWizard = false; showWizard(false); };
+$('toDash').onclick = () => { forceWizard = false; showWizard(false); browse(cwd); };
 
 $('driveStart').onclick = async (ev) => {
   $('st1err').textContent = ''; busy(ev.target, true, 'Préparation…');
