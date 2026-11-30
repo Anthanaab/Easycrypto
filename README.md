@@ -47,6 +47,18 @@ pct exec 105 -- bash -c 'curl -fsSL https://github.com/Anthanaab/Easycrypto/arch
 ```
 La configuration (cles, Google Drive, compte SMB) est conservee.
 
+## Fonctions de l'interface
+- **HTTPS** sur le port 8443 (certificat auto-signe genere a l'installation ; 8080 redirige).
+- **Alertes** ntfy, Telegram ou e-mail : passerelle arretee, envois en echec, aucune sauvegarde
+  recue depuis X jours (connexion SMB du NAS ou envoi vers Drive), test de restauration en echec.
+- **Test de restauration** hebdomadaire : quelques fichiers au hasard sont telecharges et dechiffres
+  en entier. rclone crypt authentifie chaque bloc de 64 Ko : un fichier altere fait echouer le test.
+- **Restauration vers l'UNAS** : directement dans un partage SMB du NAS, au lieu de `/restore`.
+- **Historique (anti-ransomware)** : fichiers supprimes (corbeille Google Drive, 30 jours) et
+  anciennes versions des fichiers ecrases (revisions Google Drive, 30 jours / 100 versions).
+  Le NAS n'a aucun acces a Drive : un ransomware sur l'UNAS ne peut pas effacer cet historique.
+  Les anciennes versions demandent son propre client Google.
+
 ## Suivi et restauration
 - Envois en attente : `curl -s -X POST 127.0.0.1:5572/vfs/stats | jq .diskCache`
 - Restaurer : `rclone copy secret:<dossier> /destination` depuis n'importe quelle machine qui a le rclone.conf.

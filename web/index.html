@@ -53,6 +53,11 @@
   details summary { cursor: pointer; margin-bottom: 6px; }
   .err { color: var(--bad); min-height: 1.2em; margin-top: 6px; }
   .choice { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
+  .grid3 { display: grid; gap: 20px; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
+  h3 { font-size: 14px; margin: 0 0 8px; }
+  select { font: inherit; padding: 5px; border-radius: 6px; border: 1px solid var(--line); background: var(--bg); color: var(--text); margin: 4px 0 8px; }
+  label { display: block; }
+  .vers td { background: var(--bg); font-size: 13px; }
   ol { padding-left: 20px; margin: 6px 0; }
 </style>
 </head>
@@ -206,14 +211,79 @@
     <tbody id="transfers"><tr><td colspan="4" class="muted">Aucun envoi</td></tr></tbody></table></div>
   </section>
 
+  <section>
+    <h2>Surveillance</h2>
+    <div class="row"><span class="muted">Dernière connexion du NAS</span><span id="monNas">–</span></div>
+    <div class="row"><span class="muted">Dernier envoi vers Drive</span><span id="monUp">–</span></div>
+    <div class="row"><span class="muted">Dernier test de restauration</span><span id="monTest">–</span></div>
+    <div id="monTestDetail" class="muted" style="font-size:12px"></div>
+    <p><button id="runTest">Tester une restauration maintenant</button></p>
+  </section>
+
   <section class="wide">
     <h2>Restaurer</h2>
-    <div class="muted" style="margin-bottom:8px">Les fichiers sont déchiffrés vers le dossier de restauration de la passerelle.</div>
+    <div class="choice">
+      <button id="modeCur" class="primary">Fichiers actuels</button>
+      <button id="modeTrash">Fichiers supprimés (30 jours)</button>
+    </div>
+    <div class="row" style="justify-content:flex-start;gap:16px;flex-wrap:wrap;margin-bottom:6px">
+      <span class="muted">Restaurer vers :</span>
+      <label><input type="radio" name="target" value="local" checked> la passerelle (/restore)</label>
+      <label><input type="radio" name="target" value="nas" id="targetNas"> l'UNAS <span id="nasLbl" class="muted"></span></label>
+    </div>
+    <div id="trashNote" class="muted" hidden style="margin-bottom:6px">Fichiers supprimés ou remplacés côté NAS dans les 30 derniers jours (corbeille Google Drive, inaccessible depuis le NAS).</div>
     <div id="crumbs" style="margin-bottom:6px"></div>
     <div class="scroll"><table><thead><tr><th>Nom</th><th class="n">Taille</th><th class="n">Modifié</th><th></th></tr></thead>
     <tbody id="browser"></tbody></table></div>
     <h2 style="margin-top:14px">Tâches de restauration</h2>
     <div class="scroll"><table><tbody id="jobs"><tr><td class="muted">Aucune</td></tr></tbody></table></div>
+  </section>
+
+  <section class="wide" id="settingsSec">
+    <h2>Réglages</h2>
+    <div class="grid3">
+      <div>
+        <h3>Alertes</h3>
+        <label>Prévenir si aucune sauvegarde depuis (jours, 0 = jamais)<input type="text" data-s="alerts.noBackupDays"></label>
+        <details><summary>ntfy</summary>
+          <label>Adresse du sujet<input type="text" data-s="alerts.ntfy.url" placeholder="https://ntfy.sh/mon-sujet-secret"></label>
+          <label>Jeton (facultatif)<input type="password" data-s="alerts.ntfy.token"></label></details>
+        <details><summary>Telegram</summary>
+          <label>Jeton du bot (via @BotFather)<input type="password" data-s="alerts.telegram.token"></label>
+          <label>ID de la conversation<input type="text" data-s="alerts.telegram.chatId"></label></details>
+        <details><summary>E-mail</summary>
+          <label>Serveur SMTP<input type="text" data-s="alerts.email.host" placeholder="smtp.example.com"></label>
+          <label>Port<input type="text" data-s="alerts.email.port"></label>
+          <label>Sécurité <select data-s="alerts.email.security"><option value="ssl">SSL/TLS (465)</option><option value="starttls">STARTTLS (587)</option></select></label>
+          <label>Utilisateur<input type="text" data-s="alerts.email.user"></label>
+          <label>Mot de passe<input type="password" data-s="alerts.email.pass"></label>
+          <label>Expéditeur<input type="text" data-s="alerts.email.from"></label>
+          <label>Destinataire<input type="text" data-s="alerts.email.to"></label></details>
+        <p><button class="primary" data-save="alerts">Enregistrer</button> <button id="testAlert">Envoyer un test</button></p>
+        <div class="err" id="errAlerts"></div>
+      </div>
+      <div>
+        <h3>Partage du NAS pour les restaurations</h3>
+        <label>Adresse de l'UNAS<input type="text" data-s="nas.host" placeholder="192.168.50.10"></label>
+        <label>Partage SMB<input type="text" data-s="nas.share" placeholder="Restaurations"></label>
+        <label>Utilisateur<input type="text" data-s="nas.user"></label>
+        <label>Mot de passe<input type="password" data-s="nas.pass"></label>
+        <label>Sous-dossier<input type="text" data-s="nas.dir"></label>
+        <p><button class="primary" data-save="nas">Enregistrer</button> <button id="testNas">Tester la connexion</button></p>
+        <div class="err" id="errNas"></div>
+      </div>
+      <div>
+        <h3>Test de restauration automatique</h3>
+        <label><input type="checkbox" data-s="restoreTest.enabled"> Activé</label>
+        <label>Jour <select data-s="restoreTest.weekday"><option value="1">Lundi</option><option value="2">Mardi</option><option value="3">Mercredi</option>
+          <option value="4">Jeudi</option><option value="5">Vendredi</option><option value="6">Samedi</option><option value="0">Dimanche</option></select></label>
+        <label>Heure (0 à 23)<input type="text" data-s="restoreTest.hour"></label>
+        <label>Nombre de fichiers testés<input type="text" data-s="restoreTest.files"></label>
+        <p class="muted" style="font-size:12px">Chaque fichier est téléchargé et déchiffré en entier. Le chiffrement authentifie chaque bloc : un fichier abîmé sur Drive fait échouer le test et déclenche une alerte.</p>
+        <p><button class="primary" data-save="restoreTest">Enregistrer</button></p>
+        <div class="err" id="errRestoreTest"></div>
+      </div>
+    </div>
   </section>
 
   <section class="wide">
@@ -293,32 +363,98 @@ async function refreshResources() {
   } catch {}
 }
 
-let cwd = '';
+let cwd = '', trashMode = false;
+const target = () => document.querySelector('input[name=target]:checked').value;
 async function browse(p) {
   cwd = p;
   const parts = p ? p.split('/') : [];
-  $('crumbs').innerHTML = `<a data-p="">Drive chiffré</a>` + parts.map((x, i) =>
+  $('crumbs').innerHTML = `<a data-p="">${trashMode ? 'Corbeille' : 'Drive chiffré'}</a>` + parts.map((x, i) =>
     ` / <a data-p="${esc(parts.slice(0, i + 1).join('/'))}">${esc(x)}</a>`).join('');
   try {
-    const { items } = await api(`/api/list?path=${encodeURIComponent(p)}`);
+    const { items } = await api(`/api/${trashMode ? 'trash/list' : 'list'}?path=${encodeURIComponent(p)}`);
     items.sort((a, b) => (b.IsDir - a.IsDir) || a.Name.localeCompare(b.Name));
     $('browser').innerHTML = items.map((it) => `<tr>
       <td>${it.IsDir ? `<a data-p="${esc(it.Path)}">📁 ${esc(it.Name)}</a>` : esc(it.Name)}</td>
       <td class="n">${it.IsDir ? '' : fmtB(it.Size)}</td>
       <td class="n">${new Date(it.ModTime).toLocaleString('fr-FR')}</td>
-      <td class="n"><button data-r="${esc(it.Path)}" data-d="${it.IsDir ? 1 : 0}">Restaurer</button></td></tr>`).join('')
-      || '<tr><td colspan="4" class="muted">Dossier vide</td></tr>';
+      <td class="n">${!it.IsDir && !trashMode ? `<button data-v="${esc(it.Path)}">Versions</button> ` : ''}<button data-r="${esc(it.Path)}" data-d="${it.IsDir ? 1 : 0}">Restaurer</button></td></tr>`).join('')
+      || `<tr><td colspan="4" class="muted">${trashMode ? 'Rien dans la corbeille ici' : 'Dossier vide'}</td></tr>`;
   } catch (e) { $('browser').innerHTML = `<tr><td colspan="4"><span class="bad">${esc(e.message)}</span>
       · <a data-p="${esc(p)}">Réessayer</a></td></tr>`; }
 }
+function setMode(t) { trashMode = t; $('modeTrash').classList.toggle('primary', t); $('modeCur').classList.toggle('primary', !t);
+  $('trashNote').hidden = !t; browse(''); }
+$('modeCur').onclick = () => setMode(false); $('modeTrash').onclick = () => setMode(true);
+const jpost = (p, body) => api(p, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body || {}) });
 document.addEventListener('click', async (ev) => {
   const a = ev.target.closest('[data-p]'); if (a) return browse(a.dataset.p);
   const b = ev.target.closest('[data-r]');
   if (b) { b.disabled = true; b.textContent = 'Lancé';
-    try { await api('/api/restore', { method: 'POST', headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ path: b.dataset.r, isDir: b.dataset.d === '1' }) }); refreshJobs(); }
-    catch (e) { b.textContent = 'Échec'; alert(e.message); } }
+    try { await jpost('/api/restore', { path: b.dataset.r, isDir: b.dataset.d === '1', target: target(), trashed: trashMode }); refreshJobs(); }
+    catch (e) { b.textContent = 'Échec'; b.title = e.message; } }
+  const v = ev.target.closest('[data-v]');
+  if (v) {
+    const row = v.closest('tr'); const next = row.nextElementSibling;
+    if (next && next.classList.contains('vers')) return next.remove();
+    const tr = document.createElement('tr'); tr.className = 'vers'; tr.innerHTML = '<td colspan="4" class="muted">Chargement des versions…</td>';
+    row.after(tr);
+    try { const { versions } = await api(`/api/versions?path=${encodeURIComponent(v.dataset.v)}`);
+      tr.innerHTML = `<td colspan="4"><table><tbody>${versions.map((x) => `<tr><td>${new Date(x.modifiedTime).toLocaleString('fr-FR')}${x.current ? ' <span class="muted">(actuelle)</span>' : ''}</td>
+        <td class="n">${fmtB(x.size)}</td><td class="n">${x.current ? '' : `<button data-vr="${esc(x.id)}" data-vp="${esc(v.dataset.v)}" data-vt="${esc(x.modifiedTime)}">Restaurer cette version</button>`}</td></tr>`).join('')}</tbody></table>
+        <div class="muted" style="font-size:12px">Google Drive garde les anciennes versions 30 jours. Une version restaurée est copiée à côté, avec sa date dans le nom.</div></td>`; }
+    catch (e) { tr.innerHTML = `<td colspan="4" class="bad">${esc(e.message)}</td>`; }
+  }
+  const vr = ev.target.closest('[data-vr]');
+  if (vr) { vr.disabled = true; vr.textContent = 'Lancé';
+    try { await jpost('/api/versions/restore', { path: vr.dataset.vp, rev: vr.dataset.vr, time: vr.dataset.vt, target: target() }); refreshJobs(); }
+    catch (e) { vr.textContent = 'Échec'; vr.title = e.message; } }
 });
+
+// ---------- Surveillance ----------
+const ago = (t) => { if (!t) return 'jamais'; const m = Math.round((Date.now() - t) / 60000);
+  return m < 1 ? "à l'instant" : m < 60 ? `il y a ${m} min` : m < 1440 ? `il y a ${Math.round(m / 60)} h` : `il y a ${Math.round(m / 1440)} j`; };
+async function refreshMonitor() {
+  try { const m = await api('/api/monitor');
+    $('monNas').textContent = ago(m.lastNasSession); $('monUp').textContent = ago(m.lastUpload);
+    const t = m.tests[0];
+    if (m.testRunning) { $('monTest').innerHTML = 'en cours…'; $('runTest').disabled = true; }
+    else { $('runTest').disabled = false;
+      $('monTest').innerHTML = t ? `<span class="${t.ok ? 'ok' : 'bad'}">${t.ok ? 'réussi' : 'échec'}</span> ${ago(t.at)}` : 'jamais'; }
+    $('monTestDetail').innerHTML = t ? (t.error ? esc(t.error) : t.files.map((f) => `${f.ok ? '✓' : '✗'} ${esc(f.path)} (${fmtB(f.size)})${f.ok ? '' : ` : ${esc(f.error)}`}`).join('<br>')) : '';
+  } catch {}
+}
+$('runTest').onclick = async () => { $('runTest').disabled = true; await jpost('/api/restoretest').catch(() => {}); setTimeout(refreshMonitor, 1000); };
+
+// ---------- Réglages ----------
+const getK = (o, k) => k.split('.').reduce((a, x) => (a == null ? a : a[x]), o);
+const setK = (o, k, v) => { const ks = k.split('.'); const l = ks.pop(); ks.reduce((a, x) => (a[x] ??= {}), o)[l] = v; };
+async function loadSettings() {
+  try { const st = await api('/api/settings');
+    document.querySelectorAll('[data-s]').forEach((el) => { const v = getK(st, el.dataset.s);
+      if (el.type === 'checkbox') el.checked = !!v; else el.value = v ?? ''; });
+    $('nasLbl').textContent = st.nas.host && st.nas.share ? `(\\\\${st.nas.host}\\${st.nas.share}${st.nas.dir ? '\\' + st.nas.dir : ''})` : '(à configurer dans les réglages)';
+    $('targetNas').disabled = !(st.nas.host && st.nas.share);
+  } catch {}
+}
+const NUM = ['alerts.noBackupDays', 'alerts.email.port', 'restoreTest.weekday', 'restoreTest.hour', 'restoreTest.files'];
+document.querySelectorAll('[data-save]').forEach((btn) => btn.onclick = async () => {
+  const group = btn.dataset.save, patch = {}, err = $('err' + group[0].toUpperCase() + group.slice(1));
+  document.querySelectorAll(`[data-s^="${group}."]`).forEach((el) => { let v = el.type === 'checkbox' ? el.checked : el.value.trim();
+    if (NUM.includes(el.dataset.s)) v = Number(v) || 0; setK(patch, el.dataset.s, v); });
+  err.textContent = ''; btn.disabled = true;
+  try { await jpost('/api/settings', patch); await loadSettings(); err.innerHTML = '<span class="ok">Enregistré</span>'; }
+  catch (e) { err.textContent = e.message; }
+  btn.disabled = false;
+});
+$('testAlert').onclick = async () => { $('errAlerts').textContent = 'Envoi…';
+  try { const r = await jpost('/api/alerts/test');
+    $('errAlerts').innerHTML = Object.entries(r).map(([k, v]) => `${esc(k)} : <span class="${v === 'ok' ? 'ok' : 'bad'}">${esc(v)}</span>`).join('<br>'); }
+  catch (e) { $('errAlerts').textContent = e.message; } };
+$('testNas').onclick = async () => { $('errNas').textContent = 'Connexion…';
+  try { const r = await jpost('/api/nas/test'); $('errNas').innerHTML = `<span class="ok">Connexion réussie à ${esc(r.label)}</span>`; }
+  catch (e) { $('errNas').textContent = e.message; } };
+loadSettings(); refreshMonitor(); setInterval(refreshMonitor, 15000);
+
 async function refreshJobs() {
   try { const { jobs } = await api('/api/jobs');
     $('jobs').innerHTML = jobs.length ? jobs.map((j) => `<tr><td>${esc(j.path)}<div class="muted">vers ${esc(j.dest)}</div></td>

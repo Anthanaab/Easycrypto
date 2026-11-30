@@ -37,6 +37,7 @@ async function rc(cmd, body = {}) {
 // Google ne publie pas d'heure de remise a zero : la limite de 750 Go se comporte comme une
 // fenetre glissante de 24 h. On compte donc par tranches d'une heure sur 24 h glissantes.
 const HOUR = 3_600_000;
+let uploadedSinceTick = 0;
 let daily = { buckets: {}, lastBytes: 0 }; // buckets : { debutDeLHeure(ms): octets }
 try { const d = JSON.parse(fs.readFileSync(STATE_FILE, 'utf8')); if (d.buckets) daily = d; else daily.lastBytes = d.lastBytes || 0; } catch {}
 function sent24h() {
@@ -55,6 +56,7 @@ async function sampleDaily() {
     const delta = bytes >= daily.lastBytes ? bytes - daily.lastBytes : bytes;
     const h = Math.floor(Date.now() / HOUR) * HOUR;
     daily.buckets[h] = (daily.buckets[h] || 0) + delta; daily.lastBytes = bytes;
+    uploadedSinceTick += delta;
     sent24h();
     fs.mkdirSync(path.dirname(STATE_FILE), { recursive: true });
     fs.writeFileSync(STATE_FILE, JSON.stringify(daily));
@@ -179,10 +181,16 @@ const routes = {
   'POST /api/restore': async (_q, body) => {
     const src = safeRel(body.path);
     const dst = safeRel(body.dest || src);
+    const toNas = body.target === 'nas';
+    const root = toNas ? nasFs() : RESTORE_ROOT;
+    const label = toNas ? nasLabel() : RESTORE_ROOT;
+    const join = (a, b) => (b ? `${a.replace(/\/$/, '')}/${b}` : a);
+    // srcFs peut viser la corbeille Drive (fichiers supprimes) pour l'historique
+    const srcRoot = body.trashed ? 'secret,drive_trashed_only=true:' : 'secret:';
     const job = body.isDir
-      ? await rc('sync/copy', { srcFs: `secret:${src}`, dstFs: path.posix.join(RESTORE_ROOT, dst), _async: true })
-      : await rc('operations/copyfile', { srcFs: 'secret:', srcRemote: src, dstFs: RESTORE_ROOT, dstRemote: dst, _async: true });
-    restores.unshift({ jobid: job.jobid, path: src || '/', dest: path.posix.join(RESTORE_ROOT, dst), start: Date.now() });
+      ? await rc('sync/copy', { srcFs: `${srcRoot}${src}`, dstFs: join(root, dst), _async: true })
+      : await rc('operations/copyfile', { srcFs: srcRoot, srcRemote: src, dstFs: root, dstRemote: dst, _async: true });
+    restores.unshift({ jobid: job.jobid, path: src || '/', dest: join(label, dst), start: Date.now() });
     restores.splice(30); saveRestores();
     return { jobid: job.jobid };
   },
@@ -190,7 +198,7 @@ const routes = {
   // interne pour chaque appel de supervision, qu'il ne faut pas afficher.
   'GET /api/jobs': async () => {
     const jobs = await Promise.all(restores.map(async (r) => {
-      if (r.finished) return { ...r };
+      if (r.finished || r.local) return { ...r };
       const st = await rc('job/status', { jobid: r.jobid }).catch(() => null);
       if (st) { r.finished = st.finished; r.success = st.success; r.error = st.error; }
       else if (!r.finished) { r.finished = true; r.success = false; r.error = 'interrompue (rclone a redemarre)'; }
@@ -202,6 +210,64 @@ const routes = {
 };
 
 Object.assign(routes, require('./setup'));
+
+// --- Reglages, alertes, NAS, test de restauration ---
+const settings = require('./settings');
+const alerts = require('./alerts');
+const monitor = require('./monitor');
+const driveHistory = require('./history');
+const RCLONE_BIN = process.env.RCLONE_BIN || 'rclone';
+const q = (v) => `"${String(v).replace(/"/g, '""')}"`; // valeur entre guillemets pour une chaine de connexion rclone
+function nasFs(n = settings.load().nas) {
+  if (!n.host || !n.share) throw new Error("configure d'abord le partage du NAS dans les reglages");
+  const base = `:smb,host=${q(n.host)}${n.user ? `,user=${q(n.user)}` : ''}${n.pass ? `,pass=${q(n.pass)}` : ''}:`;
+  return base + [n.share, safeRel(n.dir || '')].filter(Boolean).join('/');
+}
+function nasLabel(n = settings.load().nas) { return `\\\\${n.host}\\${n.share}${n.dir ? `\\${n.dir.replace(/\//g, '\\')}` : ''}`; }
+const obscure = (v) => require('child_process').execFileSync(RCLONE_BIN, ['obscure', v]).toString().trim();
+
+Object.assign(routes, {
+  'GET /api/settings': async () => settings.publicView(),
+  'POST /api/settings': async (_q, body) => {
+    settings.update(body, (k, v) => (k === 'nas.pass' && v ? obscure(v) : v));
+    return settings.publicView();
+  },
+  'POST /api/alerts/test': async () => alerts.send(settings.load().alerts, 'Test', "Ceci est une alerte de test envoyee depuis l'interface de la passerelle."),
+  'POST /api/nas/test': async () => {
+    const fsStr = nasFs();
+    await rc('operations/mkdir', { fs: fsStr, remote: '' });
+    const { list } = await rc('operations/list', { fs: fsStr, remote: '' });
+    return { ok: true, entries: list.length, label: nasLabel() };
+  },
+  'GET /api/monitor': async () => monitor.status(),
+  'GET /api/trash/list': async (qs) => {
+    const remote = safeRel(qs.get('path'));
+    const { list } = await rc('operations/list', { fs: driveHistory.trashFs(), remote });
+    return { path: remote, items: list.map(({ Name, Path, Size, ModTime, IsDir }) => ({ Name, Path, Size, ModTime, IsDir })) };
+  },
+  'GET /api/versions': async (qs) => ({ versions: await driveHistory.versions(safeRel(qs.get('path'))) }),
+  'POST /api/versions/restore': async (_q, body) => {
+    const p = safeRel(body.path);
+    const toNas = body.target === 'nas';
+    const destFs = toNas ? nasFs() : RESTORE_ROOT;
+    const r = { jobid: `v${Date.now()}`, local: true, path: `${p} (version du ${new Date(body.time).toLocaleString('fr-FR')})`,
+      dest: toNas ? nasLabel() : RESTORE_ROOT, start: Date.now(), finished: false };
+    restores.unshift(r); restores.splice(30); saveRestores();
+    driveHistory.restoreVersion(p, String(body.rev), destFs)
+      .then((o) => { r.success = true; r.dest += ` (${path.posix.basename(o.target)})`; })
+      .catch((e) => { r.success = false; r.error = e.message; })
+      .finally(() => { r.finished = true; r.local = false; saveRestores(); });
+    return { started: true };
+  },
+  'POST /api/restoretest': async () => { monitor.runRestoreTest().catch(() => {}); return { started: true }; },
+});
+
+const setupState = routes['GET /api/setup/state'];
+setInterval(() => monitor.tick({
+  rc, serviceActive,
+  isConfigured: async () => { const s = await setupState().catch(() => null); return !!(s && s.crypt && s.smb); },
+  uploadedDelta: () => { const d = uploadedSinceTick; uploadedSinceTick = 0; return d; },
+}).catch((e) => console.error('surveillance :', e.message)), 60_000);
 
 function authorized(req) {
   const h = req.headers.authorization || '';
