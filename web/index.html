@@ -50,6 +50,7 @@
   button:disabled { opacity: .5; cursor: default; }
   .keys { font-family: ui-monospace, monospace; font-size: 15px; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 10px; word-break: break-all; }
   .alert { border-left: 3px solid var(--bad); padding: 8px 12px; background: var(--bg); margin: 8px 0; }
+  details summary { cursor: pointer; margin-bottom: 6px; }
   .err { color: var(--bad); min-height: 1.2em; margin-top: 6px; }
   .choice { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
   ol { padding-left: 20px; margin: 6px 0; }
@@ -64,8 +65,23 @@
 <div id="wizard" class="wiz" hidden>
   <section class="step" id="st1">
     <h2>1. Connecter Google Drive</h2>
+    <div id="st1warn" class="alert" hidden>Tu utilises le client Google partagé de rclone, que Google retire en 2026 :
+      la passerelle cessera d'envoyer quand il sera coupé. <a id="st1redo">Configurer mon propre client Google</a></div>
     <div id="st1body">
-      <button class="primary" id="driveStart">Ouvrir la connexion Google</button>
+      <details id="clientHelp" open>
+        <summary><b>Ton propre client Google</b> (recommandé, 10 minutes, une seule fois)</summary>
+        <ol>
+          <li>Ouvre <a href="https://console.cloud.google.com/projectcreate" target="_blank" rel="noopener">Google Cloud</a> avec ton compte Google et crée un projet, par exemple « easycrypto ».</li>
+          <li><a href="https://console.cloud.google.com/apis/library/drive.googleapis.com" target="_blank" rel="noopener">Active l'API Google Drive</a> pour ce projet.</li>
+          <li>Ouvre <a href="https://console.cloud.google.com/auth/overview" target="_blank" rel="noopener">Google Auth Platform</a> et configure-la : nom de l'appli « easycrypto », ton e-mail, audience <b>Externe</b>.</li>
+          <li>Dans <b>Audience</b>, clique sur <b>Publier l'application</b> (passage en production). En mode « Test », Google coupe l'accès tous les 7 jours. L'avertissement « appli non validée » est normal pour un usage perso.</li>
+          <li>Dans <a href="https://console.cloud.google.com/auth/clients" target="_blank" rel="noopener">Clients</a>, crée un client de type <b>Application de bureau</b>, puis copie son ID et son code secret ici.</li>
+        </ol>
+        <label>ID client<input type="text" id="gcId" placeholder="123456-xxxx.apps.googleusercontent.com" autocomplete="off"></label>
+        <label>Code secret du client<input type="password" id="gcSecret" autocomplete="off"></label>
+        <label class="muted"><input type="checkbox" id="gcShared"> Utiliser le client partagé de rclone (déconseillé, retiré en 2026)</label>
+      </details>
+      <p><button class="primary" id="driveStart">Ouvrir la connexion Google</button></p>
       <div id="driveStep2" hidden>
         <ol>
           <li><a id="googleLink" target="_blank" rel="noopener">Ouvre ce lien Google</a> et autorise l'accès.</li>
@@ -133,6 +149,8 @@
     </div>
   </section>
 </div>
+<div id="clientBanner" class="wiz" hidden><div class="alert">Le client Google partagé de rclone est retiré en 2026.
+  <a id="bannerFix">Configure ton propre client Google</a> pour que les envois ne s'arrêtent pas.</div></div>
 <main id="dash">
   <section>
     <h2>Quota Drive du jour</h2>
@@ -313,7 +331,7 @@ setInterval(refreshLogs, 5000); setInterval(refreshJobs, 5000);
 
 // ---------- Assistant de configuration ----------
 const post = (p, body) => api(p, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body || {}) });
-let setup = null, forceWizard = false, keysShown = false;
+let setup = null, forceWizard = false, keysShown = false, redoDrive = false;
 function busy(btn, on, label) { btn.disabled = on; if (label) btn.textContent = label; }
 function fail(id, e) { $(id).textContent = e.message || String(e); }
 function showWizard(on) { $('wizard').hidden = !on; $('dash').hidden = on; }
@@ -325,8 +343,11 @@ async function loadSetup() {
     $(id).classList.toggle('done', done[i]); $(id).classList.toggle('cur', i === cur);
     $(id + 'body').hidden = i !== cur;
   });
+  $('st1warn').hidden = !(setup.drive && !setup.ownClient);
+  if (redoDrive) { $('st1body').hidden = false; $('st1').classList.add('cur'); }
   if (setup.running && forceWizard) showUnasInfo();
   const complete = done.every(Boolean);
+  $('clientBanner').hidden = !(complete && !setup.ownClient) || forceWizard;
   showWizard(!complete || forceWizard);
   if (complete && !forceWizard) browse(cwd);
   return complete;
@@ -336,18 +357,23 @@ function showUnasInfo() {
   $('unasInfo').hidden = false; $('startBtn').hidden = true;
 }
 $('openWiz').onclick = () => { forceWizard = true; loadSetup(); };
-$('toDash').onclick = () => { forceWizard = false; showWizard(false); browse(cwd); };
+$('bannerFix').onclick = () => $('st1redo').click();
+$('st1redo').onclick = () => { forceWizard = true; redoDrive = true; loadSetup(); };
+$('toDash').onclick = () => { forceWizard = false; redoDrive = false; loadSetup(); };
 
 $('driveStart').onclick = async (ev) => {
   $('st1err').textContent = ''; busy(ev.target, true, 'Préparation…');
-  try { const { googleUrl } = await post('/api/setup/drive/start');
+  const shared = $('gcShared').checked, clientId = $('gcId').value.trim(), clientSecret = $('gcSecret').value.trim();
+  if (!shared && !clientId) { fail('st1err', new Error('saisis ton ID client Google, ou coche le client partagé')); busy(ev.target, false); return; }
+  try { const { googleUrl } = await post('/api/setup/drive/start', shared ? {} : { clientId, clientSecret });
     $('googleLink').href = googleUrl; $('driveStep2').hidden = false; window.open(googleUrl, '_blank', 'noopener'); }
   catch (e) { fail('st1err', e); }
   busy(ev.target, false, 'Relancer la connexion Google');
 };
 $('driveFinish').onclick = async (ev) => {
   $('st1err').textContent = ''; busy(ev.target, true, 'Vérification…');
-  try { await post('/api/setup/drive/finish', { url: $('driveUrl').value }); await loadSetup(); }
+  try { await post('/api/setup/drive/finish', { url: $('driveUrl').value });
+    redoDrive = false; $('driveStep2').hidden = true; $('driveUrl').value = $('gcSecret').value = ''; await loadSetup(); }
   catch (e) { fail('st1err', e); }
   busy(ev.target, false, 'Valider');
 };

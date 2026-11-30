@@ -19,6 +19,12 @@ function run(cmd, args, input) {
 }
 const rclone = (...args) => run(RCLONE, ['--config', CONF, ...args]);
 
+function ownClientId() {
+  try {
+    const c = fs.readFileSync(CONF, 'utf8'); const sec = c.split(/^\[/m).find((x) => x.startsWith('gdrive]'));
+    return /^client_id\s*=\s*\S+/m.test(sec || '');
+  } catch { return false; }
+}
 function confSections() {
   try { return [...fs.readFileSync(CONF, 'utf8').matchAll(/^\[([^\]]+)\]/gm)].map((m) => m[1]); } catch { return []; }
 }
@@ -37,10 +43,14 @@ function lanAddresses() {
 let auth = null; // { proc, out, googleUrl, token, error }
 function killAuth() { if (auth?.proc && auth.proc.exitCode == null) auth.proc.kill(); auth = null; }
 
-async function driveStart() {
+async function driveStart({ clientId = '', clientSecret = '' } = {}) {
+  clientId = String(clientId).trim(); clientSecret = String(clientSecret).trim();
+  if (clientId && !/^[\w-]+\.apps\.googleusercontent\.com$/.test(clientId)) throw new Error("l'ID client doit se terminer par .apps.googleusercontent.com");
+  if (clientId && !clientSecret) throw new Error('il manque le code secret du client');
   killAuth();
-  const proc = spawn(RCLONE, ['authorize', 'drive', '--auth-no-open-browser'], { stdio: ['ignore', 'pipe', 'pipe'] });
-  auth = { proc, out: '' };
+  const args = ['authorize', 'drive', ...(clientId ? [clientId, clientSecret] : []), '--auth-no-open-browser'];
+  const proc = spawn(RCLONE, args, { stdio: ['ignore', 'pipe', 'pipe'] });
+  auth = { proc, out: '', clientId, clientSecret };
   const onData = (d) => { auth && (auth.out += d); };
   proc.stdout.on('data', onData); proc.stderr.on('data', onData);
   proc.on('exit', () => { if (auth && !auth.token) {
@@ -72,14 +82,20 @@ async function driveFinish(pasted) {
     await new Promise((r) => setTimeout(r, 200));
     const m = auth.out.match(/--->\s*([\s\S]*?)\s*<---End paste/); if (m) auth.token = m[1].trim();
   }
-  const token = auth.token; killAuth();
+  const { token, clientId, clientSecret } = auth; killAuth();
   if (!token) throw new Error('jeton non recu, recommence la connexion');
   JSON.parse(token); // doit etre du JSON valide
   fs.mkdirSync(require('path').dirname(CONF), { recursive: true });
   if (confSections().includes('gdrive')) await rclone('config', 'delete', 'gdrive');
-  await rclone('config', 'create', 'gdrive', 'drive', 'scope=drive', `token=${token}`, '--non-interactive');
+  const client = clientId ? [`client_id=${clientId}`, `client_secret=${clientSecret}`] : [];
+  await rclone('config', 'create', 'gdrive', 'drive', 'scope=drive', ...client, `token=${token}`, '--non-interactive');
   fs.chmodSync(CONF, 0o600);
   const about = JSON.parse(await rclone('about', 'gdrive:', '--json'));
+  // Passerelle deja en route : on recharge le montage pour qu'il prenne le nouveau client
+  if (await active('rclone-gateway')) {
+    await run('systemctl', ['restart', 'rclone-gateway']);
+    if (await smbUserExists()) await run('systemctl', ['start', 'smbd']).catch(() => {});
+  }
   return { ok: true, about };
 }
 
@@ -136,6 +152,7 @@ async function state() {
   const s = confSections();
   return {
     drive: s.includes('gdrive'),
+    ownClient: ownClientId(),
     crypt: s.includes('secret'),
     smb: await smbUserExists(),
     running: (await active('rclone-gateway')) && (await active('smbd')),
@@ -146,7 +163,7 @@ async function state() {
 
 module.exports = {
   'GET /api/setup/state': () => state(),
-  'POST /api/setup/drive/start': () => driveStart(),
+  'POST /api/setup/drive/start': (_q, b) => driveStart(b),
   'POST /api/setup/drive/finish': (_q, b) => driveFinish(b.url),
   'POST /api/setup/crypt': (_q, b) => cryptCreate(b),
   'POST /api/setup/smb': (_q, b) => smbUser(b),

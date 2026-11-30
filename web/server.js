@@ -103,6 +103,18 @@ async function diskInfo(p) {
   catch { return null; }
 }
 
+// Espace Drive : appel a l'API Google, donc mis en cache (10 min) et jamais en parallele
+let aboutCache = { at: 0, data: null, pending: null };
+function driveAbout() {
+  if (Date.now() - aboutCache.at < 10 * 60_000) return Promise.resolve(aboutCache.data);
+  if (!aboutCache.pending) {
+    aboutCache.pending = rc('operations/about', { fs: 'gdrive:' })
+      .then((d) => { aboutCache = { at: Date.now(), data: d, pending: null }; return d; })
+      .catch(() => { aboutCache = { at: Date.now() - 9 * 60_000, data: aboutCache.data, pending: null }; return aboutCache.data; });
+  }
+  return aboutCache.pending;
+}
+
 const serviceActive = (name) => new Promise((res) =>
   execFile('systemctl', ['is-active', name], (_e, out) => res(String(out).trim() === 'active')));
 
@@ -126,7 +138,7 @@ const routes = {
     const [vfs, stats, about, rcloneUp, smbUp] = await Promise.all([
       rc('vfs/stats').catch(() => null),
       rc('core/stats').catch(() => null),
-      rc('operations/about', { fs: 'gdrive:' }).catch(() => null),
+      driveAbout(),
       serviceActive('rclone-gateway'), serviceActive('smbd'),
     ]);
     return {
@@ -163,6 +175,7 @@ const routes = {
   // interne pour chaque appel de supervision, qu'il ne faut pas afficher.
   'GET /api/jobs': async () => {
     const jobs = await Promise.all(restores.map(async (r) => {
+      if (r.finished) return { ...r };
       const st = await rc('job/status', { jobid: r.jobid }).catch(() => null);
       if (st) { r.finished = st.finished; r.success = st.success; r.error = st.error; }
       else if (!r.finished) { r.finished = true; r.success = false; r.error = 'interrompue (rclone a redemarre)'; }
