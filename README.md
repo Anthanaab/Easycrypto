@@ -29,13 +29,18 @@ Le jeton n'est necessaire que tant que le depot est prive. Chaque question a une
    cd Easycrypto && bash install.sh
    ```
    (depot prive : identifiant GitHub + jeton d'acces personnel comme mot de passe)
-2. `rclone config` (ou sur ton poste, puis copier le fichier) :
-   - remote `gdrive` de type drive, idealement avec ton propre client ID Google ;
-   - remote `secret` de type crypt sur `gdrive:unas-backup`, noms chiffres, deux mots de passe forts.
-   - **Garde ces deux mots de passe hors du LXC** (gestionnaire + papier) : sans eux, rien n'est restaurable.
-3. `/etc/passerelle/rclone.conf` en chmod 600, puis `smbpasswd -a unas`.
-4. `systemctl enable --now rclone-gateway smbd`.
-5. Sur l'UNAS : job de backup vers un serveur SMB, partage `backup`, utilisateur `unas`.
+2. Ouvrir `http://<ip-du-lxc>:8080` et suivre l'assistant.
+
+## Assistant de configuration (interface web)
+1. **Google Drive** : ouvre le lien Google, autorise, puis colle l'adresse de la page d'erreur
+   `http://127.0.0.1:53682/...` (elle contient le code d'autorisation).
+2. **Cles de chiffrement** : generees (192 bits chacune) et affichees une seule fois, avec
+   telechargement en .txt. Ou saisie de cles existantes pour une reinstallation : l'assistant verifie
+   qu'elles dechiffrent bien ce qui est deja sur Drive.
+3. **Compte SMB** `unas` pour le NAS.
+4. **Demarrage** du montage chiffre puis de Samba, et infos a saisir sur l'UNAS.
+
+Samba ne demarre jamais sans le montage chiffre (`BindsTo`) : le NAS ne peut pas ecrire en clair sur la passerelle.
 
 ## Suivi et restauration
 - Envois en attente : `curl -s -X POST 127.0.0.1:5572/vfs/stats | jq .diskCache`

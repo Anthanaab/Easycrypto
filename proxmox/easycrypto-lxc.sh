@@ -98,15 +98,8 @@ echo
 ok "Easycrypto est installe dans le conteneur $CTID ($CT_IP)."
 cat <<FIN
 
-Etapes restantes (dans le conteneur : pct enter $CTID)
-  1. rclone config
-       - remote "gdrive" de type drive
-       - remote "secret" de type crypt sur gdrive:unas-backup (noms chiffres, deux mots de passe forts)
-       Garde ces deux mots de passe hors du conteneur : sans eux, rien n'est restaurable.
-  2. cp ~/.config/rclone/rclone.conf /etc/passerelle/rclone.conf && chmod 600 /etc/passerelle/rclone.conf
-  3. smbpasswd -a unas
-  4. systemctl enable --now rclone-gateway smbd
-
-Interface web : http://$CT_IP:8080  (mot de passe : $WEB_PW)
-Partage pour l'UNAS : \\\\$CT_IP\\backup  (utilisateur : unas)
+Ouvre http://$CT_IP:8080 pour finir la configuration dans le navigateur
+(n'importe quel identifiant, mot de passe : $WEB_PW).
+L'assistant connecte Google Drive, cree les cles de chiffrement et le compte SMB,
+puis te donne les informations a saisir sur l'UNAS.
 FIN

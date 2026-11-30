@@ -157,6 +157,8 @@ const routes = {
   },
 };
 
+Object.assign(routes, require('./setup'));
+
 function authorized(req) {
   const h = req.headers.authorization || '';
   const [, b64] = h.split(' ');

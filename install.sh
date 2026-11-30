@@ -18,17 +18,19 @@ install -m 644 rclone-gateway.service /etc/systemd/system/rclone-gateway.service
 mkdir -p /etc/systemd/system/smbd.service.d
 cat > /etc/systemd/system/smbd.service.d/after-rclone.conf <<'X'
 [Unit]
-Requires=rclone-gateway.service
+# Jamais de partage SMB sans le montage chiffre : sinon le NAS ecrirait en clair sur le disque local
+BindsTo=rclone-gateway.service
 After=rclone-gateway.service
 X
+# Samba reste coupe tant que l'assistant n'a pas fini la configuration
+systemctl disable --now smbd nmbd 2>/dev/null || true
 [ -f /etc/passerelle/web.env ] || { echo "WEB_PASSWORD=$(head -c 18 /dev/urandom | base64)" > /etc/passerelle/web.env; chmod 600 /etc/passerelle/web.env; }
 [ -f /etc/passerelle/env ] || printf 'CACHE_MAX=200G\nBWLIMIT=8M\n' > /etc/passerelle/env
 systemctl daemon-reload
 # L'interface web demarre tout de suite, meme avant la config rclone
 systemctl enable --now passerelle-web
+IP=$(hostname -I | awk '{print $1}')
+WEB_PW=$(sed -n 's/^WEB_PASSWORD=//p' /etc/passerelle/web.env)
 echo
-echo "Reste a faire :"
-echo " 1. copier ton rclone.conf dans /etc/passerelle/rclone.conf (chmod 600)"
-echo " 2. smbpasswd -a unas"
-echo " 3. systemctl enable --now rclone-gateway smbd"
-echo " 4. interface sur http://<ip-du-lxc>:8080, mot de passe dans /etc/passerelle/web.env"
+echo "Installation terminee. Ouvre http://$IP:8080 pour configurer la passerelle"
+echo "(n'importe quel identifiant, mot de passe : $WEB_PW)."
