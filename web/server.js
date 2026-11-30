@@ -33,16 +33,29 @@ async function rc(cmd, body = {}) {
 }
 
 // --- Compteur d'octets envoyes aujourd'hui (survit aux redemarrages de rclone) ---
-const today = () => new Date().toLocaleDateString('sv'); // AAAA-MM-JJ, heure locale
-let daily = { date: today(), sent: 0, lastBytes: 0 };
-try { daily = { ...daily, ...JSON.parse(fs.readFileSync(STATE_FILE, 'utf8')) }; } catch {}
+// --- Octets envoyes sur les 24 dernieres heures (survit aux redemarrages de rclone) ---
+// Google ne publie pas d'heure de remise a zero : la limite de 750 Go se comporte comme une
+// fenetre glissante de 24 h. On compte donc par tranches d'une heure sur 24 h glissantes.
+const HOUR = 3_600_000;
+let daily = { buckets: {}, lastBytes: 0 }; // buckets : { debutDeLHeure(ms): octets }
+try { const d = JSON.parse(fs.readFileSync(STATE_FILE, 'utf8')); if (d.buckets) daily = d; else daily.lastBytes = d.lastBytes || 0; } catch {}
+function sent24h() {
+  const from = Date.now() - 24 * HOUR;
+  let sum = 0, oldest = null;
+  for (const [h, v] of Object.entries(daily.buckets)) {
+    if (+h + HOUR <= from) { delete daily.buckets[h]; continue; }
+    sum += v; if (v > 0 && (oldest == null || +h < oldest)) oldest = +h;
+  }
+  return { sum, oldest };
+}
 async function sampleDaily() {
   try {
     const { bytes = 0 } = await rc('core/stats');
-    if (daily.date !== today()) daily = { date: today(), sent: 0, lastBytes: bytes };
     // si rclone a redemarre, son compteur repart de zero
     const delta = bytes >= daily.lastBytes ? bytes - daily.lastBytes : bytes;
-    daily.sent += delta; daily.lastBytes = bytes;
+    const h = Math.floor(Date.now() / HOUR) * HOUR;
+    daily.buckets[h] = (daily.buckets[h] || 0) + delta; daily.lastBytes = bytes;
+    sent24h();
     fs.mkdirSync(path.dirname(STATE_FILE), { recursive: true });
     fs.writeFileSync(STATE_FILE, JSON.stringify(daily));
   } catch {}
@@ -145,7 +158,9 @@ const routes = {
       services: { rclone: rcloneUp, samba: smbUp },
       cache: vfs?.diskCache ?? null,
       transfers: stats ? { speed: stats.speed, transferring: stats.transferring ?? [], errors: stats.errors, lastError: stats.lastError } : null,
-      daily: { date: daily.date, sent: daily.sent, limit: DAILY_LIMIT },
+      daily: (() => { const { sum, oldest } = sent24h();
+        // la plus ancienne tranche sort de la fenetre 24 h apres son debut
+        return { sent: sum, limit: DAILY_LIMIT, nextRelease: oldest != null ? oldest + 25 * HOUR : null }; })(),
       drive: about,
     };
   },

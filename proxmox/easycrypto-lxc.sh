@@ -2,7 +2,7 @@
 # Easycrypto : cree un LXC Debian 12 sur l'hote Proxmox et y installe la passerelle.
 # A lancer en root sur l'hote Proxmox VE.
 # Toutes les valeurs peuvent etre passees en variables d'environnement (mode non interactif) :
-#   CTID HOSTNAME_CT ROOT_STORAGE ROOT_SIZE CACHE_STORAGE CACHE_SIZE BRIDGE IP GW CORES RAM GH_TOKEN
+#   CTID TZ_CT HOSTNAME_CT ROOT_STORAGE ROOT_SIZE CACHE_STORAGE CACHE_SIZE BRIDGE IP GW CORES RAM GH_TOKEN
 set -euo pipefail
 
 REPO="Anthanaab/Easycrypto"
@@ -70,6 +70,7 @@ pct create "$CTID" "$TPL_STORAGE:vztmpl/$TPL" \
   --mp0 "$CACHE_STORAGE:$CACHE_SIZE,mp=/cache,backup=0" \
   --net0 "$NET" \
   --unprivileged 1 --features fuse=1,nesting=1 \
+  --timezone "${TZ_CT:-Europe/Paris}" \
   --onboot 1 --ostype debian >/dev/null
 pct start "$CTID"
 ok "conteneur demarre (FUSE active, cache de ${CACHE_SIZE} Go sur /cache, exclu des sauvegardes Proxmox)"
@@ -89,7 +90,7 @@ pct exec "$CTID" -- bash -c '
   apt-get update -qq && apt-get install -y -qq curl ca-certificates >/dev/null
   mkdir -p /opt/easycrypto-src && tar -xzf /root/easycrypto.tar.gz -C /opt/easycrypto-src --strip-components=1
   rm /root/easycrypto.tar.gz
-  cd /opt/easycrypto-src && bash install.sh
+  cd /opt/easycrypto-src && TZ_CT="'"${TZ_CT:-Europe/Paris}"'" bash install.sh
 '
 CT_IP=$(pct exec "$CTID" -- hostname -I | awk '{print $1}')
 WEB_PW=$(pct exec "$CTID" -- sed -n 's/^WEB_PASSWORD=//p' /etc/passerelle/web.env)

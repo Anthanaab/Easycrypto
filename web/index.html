@@ -153,7 +153,7 @@
   <a id="bannerFix">Configure ton propre client Google</a> pour que les envois ne s'arrêtent pas.</div></div>
 <main id="dash">
   <section>
-    <h2>Quota Drive du jour</h2>
+    <h2>Quota Drive (24 h glissantes)</h2>
     <div class="big" id="dailyBig">–</div>
     <div class="bar"><i id="dailyBar" style="width:0"></i></div>
     <div class="muted" id="dailySub"></div>
@@ -249,7 +249,11 @@ async function refreshStatus() {
 
     const d = s.daily, p = pct(d.sent, d.limit);
     $('dailyBig').textContent = `${fmtB(d.sent)} / ${fmtB(d.limit)}`; setBar('dailyBar', p, 85);
-    $('dailySub').textContent = p >= 95 ? 'Quota presque atteint, les envois reprendront demain.' : `${(100 - p).toFixed(0)} % restant aujourd'hui`;
+    const rel = d.nextRelease ? new Date(d.nextRelease).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }) : null;
+    $('dailySub').textContent = (p >= 95 ? 'Limite presque atteinte : Google refusera les envois un moment. '
+      : `${(100 - p).toFixed(0)} % disponibles. `)
+      + (rel ? `De la marge se libère vers ${rel}. ` : '')
+      + 'Google n\'a pas d\'heure fixe de remise à zéro : il compte sur 24 h glissantes.';
 
     const c = s.cache;
     if (c) {

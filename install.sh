@@ -4,6 +4,12 @@
 # (mount point) d'environ 250 Go monte sur /cache pour le cache local.
 set -euo pipefail
 apt-get update
+# Fuseau horaire (journaux et compteurs a l'heure locale)
+TZ_CT="${TZ_CT:-Europe/Paris}"
+TZ_CHANGED=0
+if [[ "$(cat /etc/timezone 2>/dev/null)" != "$TZ_CT" ]]; then
+  ln -sf "/usr/share/zoneinfo/$TZ_CT" /etc/localtime && echo "$TZ_CT" > /etc/timezone && TZ_CHANGED=1
+fi
 apt-get install -y samba fuse3 curl unzip jq nodejs
 grep -q '^user_allow_other' /etc/fuse.conf || echo user_allow_other >> /etc/fuse.conf
 # rclone recent (celui de Debian est trop ancien pour certaines options)
@@ -29,6 +35,10 @@ if ! pdbedit -L 2>/dev/null | grep -q '^unas:'; then systemctl disable --now smb
 systemctl daemon-reload
 # L'interface web demarre tout de suite, meme avant la config rclone
 systemctl enable passerelle-web && systemctl restart passerelle-web
+# rclone lit le fuseau au demarrage : on le relance si le fuseau vient de changer
+if [[ $TZ_CHANGED == 1 ]] && systemctl is-active -q rclone-gateway; then
+  systemctl restart rclone-gateway && { pdbedit -L 2>/dev/null | grep -q '^unas:' && systemctl start smbd; } || true
+fi
 IP=$(hostname -I | awk '{print $1}')
 WEB_PW=$(sed -n 's/^WEB_PASSWORD=//p' /etc/passerelle/web.env)
 echo
