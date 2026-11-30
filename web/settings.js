@@ -16,6 +16,8 @@ const DEFAULTS = {
   },
   nas: { host: '', share: '', user: '', pass: '', dir: 'Restauration-Easycrypto' },
   restoreTest: { enabled: true, weekday: 0, hour: 4, files: 5 },
+  replicas: [],
+  replicaOpts: { hour: 2, retentionDays: 30 },
 };
 
 const get = (o, k) => k.split('.').reduce((a, x) => (a == null ? a : a[x]), o);

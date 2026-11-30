@@ -41,7 +41,8 @@ let auth = null; // { proc, out, googleUrl, token, error }
 function killAuth() { if (auth?.proc && auth.proc.exitCode == null) auth.proc.kill(); auth = null; }
 
 // Changer de fournisseur alors que les cles existent : la sauvegarde repart de zero chez le nouveau
-function checkSwitch(type, confirmSwitch) {
+function checkSwitch(type, confirmSwitch, role) {
+  if (role === 'replica') return;
   const cur = provider.current();
   if (cur && confSections().includes('secret') && cur.type !== type && !confirmSwitch) {
     throw new Error(`changer de ${cur.label} vers ${PROVIDERS[type].label} repart d'une sauvegarde vide : coche la case de confirmation`);
@@ -53,16 +54,16 @@ function targetName(type) {
   return cur && cur.type === type ? cur.remote : 'cloud';
 }
 
-async function driveStart({ provider: type = 'drive', clientId = '', clientSecret = '', confirmSwitch = false } = {}) {
+async function driveStart({ provider: type = 'drive', clientId = '', clientSecret = '', confirmSwitch = false, role = 'primary' } = {}) {
   if (!PROVIDERS[type]?.oauth) throw new Error('fournisseur inconnu');
-  checkSwitch(type, confirmSwitch);
+  checkSwitch(type, confirmSwitch, role);
   clientId = String(clientId).trim(); clientSecret = String(clientSecret).trim();
   if (type === 'drive' && clientId && !/^[\w-]+\.apps\.googleusercontent\.com$/.test(clientId)) throw new Error("l'ID client doit se terminer par .apps.googleusercontent.com");
   if (clientId && !clientSecret) throw new Error('il manque le code secret du client');
   killAuth();
   const args = ['authorize', type, ...(clientId ? [clientId, clientSecret] : []), '--auth-no-open-browser'];
   const proc = spawn(RCLONE, args, { stdio: ['ignore', 'pipe', 'pipe'] });
-  auth = { proc, out: '', type, clientId, clientSecret, confirmSwitch };
+  auth = { proc, out: '', type, clientId, clientSecret, confirmSwitch, role };
   const onData = (d) => { auth && (auth.out += d); };
   proc.stdout.on('data', onData); proc.stderr.on('data', onData);
   proc.on('exit', () => { if (auth && !auth.token) {
@@ -96,7 +97,21 @@ async function extraParams(type, token, body) {
   return [];
 }
 
-async function saveRemote(type, params, confirmSwitch, root, verify) {
+// Copie secondaire : nouveau remote "copieN", enregistre dans les reglages, sans toucher au principal
+async function saveReplica(type, params, root, verify) {
+  const replicas = require('./replicas');
+  if (!provider.current()) throw new Error("configure d'abord le fournisseur principal");
+  const name = replicas.nextId();
+  await rclone('config', 'create', name, type, ...params, '--non-interactive', '--obscure');
+  fs.chmodSync(CONF, 0o600);
+  try { if (verify) await verify(name); await rclone('mkdir', `${name}:${root}`); }
+  catch (e) { await rclone('config', 'delete', name).catch(() => {}); throw e; }
+  replicas.add({ id: name, type, root, label: PROVIDERS[type].label, enabled: true, created: Date.now() });
+  return { ok: true, replica: name };
+}
+
+async function saveRemote(type, params, confirmSwitch, root, verify, role) {
+  if (role === 'replica') return saveReplica(type, params, root, verify);
   fs.mkdirSync(require('path').dirname(CONF), { recursive: true });
   const name = targetName(type);
   if (confSections().includes(name)) await rclone('config', 'delete', name);
@@ -143,12 +158,12 @@ async function driveFinish(body) {
     await new Promise((r) => setTimeout(r, 200));
     const m = auth.out.match(/--->\s*([\s\S]*?)\s*<---End paste/); if (m) auth.token = m[1].trim();
   }
-  const { token, type, clientId, clientSecret, confirmSwitch } = auth; killAuth();
+  const { token, type, clientId, clientSecret, confirmSwitch, role } = auth; killAuth();
   if (!token) throw new Error('jeton non recu, recommence la connexion');
   JSON.parse(token); // doit etre du JSON valide
   const client = clientId ? [`client_id=${clientId}`, `client_secret=${clientSecret}`] : [];
   const params = [...(await extraParams(type, token, body)), ...client, `token=${token}`];
-  return saveRemote(type, params, confirmSwitch, provider.CRYPT_DIR);
+  return saveRemote(type, params, confirmSwitch, provider.CRYPT_DIR, null, role);
 }
 
 // Fournisseurs a cles d'acces (pas de navigateur) : Backblaze B2 et S3
@@ -156,7 +171,7 @@ async function keysConnect(b) {
   const type = b.provider;
   if (type === 'protondrive') return protonConnect(b);
   if (!PROVIDERS[type]?.bucket) throw new Error('fournisseur inconnu');
-  checkSwitch(type, b.confirmSwitch);
+  checkSwitch(type, b.confirmSwitch, b.role);
   const bucket = String(b.bucket || '').trim();
   if (!/^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/i.test(bucket)) throw new Error('nom de bucket invalide');
   let params;
@@ -179,25 +194,25 @@ async function keysConnect(b) {
     for (const v of [b.key, b.secretKey]) if (v) msg = msg.split(String(v).trim()).join('***');
     throw new Error(`connexion impossible : ${msg}`);
   });
-  return saveRemote(type, params, b.confirmSwitch, `${bucket}/${provider.CRYPT_DIR}`);
+  return saveRemote(type, params, b.confirmSwitch, `${bucket}/${provider.CRYPT_DIR}`, null, b.role);
 }
 
 // Proton Drive : identifiant + mot de passe (+ code 2FA a usage unique). rclone garde ensuite
 // une session, le code 2FA n'est plus redemande. Le code etant a usage unique, on ne peut pas
 // tester avant d'ecrire : on cree le remote, on teste, et on le retire en cas d'echec.
 async function protonConnect(b) {
-  checkSwitch('protondrive', b.confirmSwitch);
+  checkSwitch('protondrive', b.confirmSwitch, b.role);
   if (!b.username || !b.password) throw new Error('il faut ton identifiant et ton mot de passe Proton');
   const params = [`username=${b.username.trim()}`, `password=${b.password}`];
   if (b.otp) params.push(`2fa=${String(b.otp).trim()}`);
   if (b.mailboxPassword) params.push(`mailbox_password=${b.mailboxPassword}`);
   const name = targetName('protondrive');
   try {
-    if (confSections().includes(name) && name === 'cloud' && provider.current()?.remote !== 'cloud') await rclone('config', 'delete', 'cloud');
+    if (b.role !== 'replica' && confSections().includes(name) && name === 'cloud' && provider.current()?.remote !== 'cloud') await rclone('config', 'delete', 'cloud');
     return await saveRemote('protondrive', params, b.confirmSwitch, provider.CRYPT_DIR, async (n) => {
       await rclone('mkdir', `${n}:${provider.CRYPT_DIR}`);
       await rclone('lsf', '--max-depth', '1', `${n}:`);
-    });
+    }, b.role);
   } catch (e) {
     throw new Error(`connexion a Proton Drive impossible : ${e.message}. Si la 2FA est active, saisis un code tout frais.`);
   }

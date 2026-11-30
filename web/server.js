@@ -136,7 +136,7 @@ const serviceActive = (name) => new Promise((res) =>
   execFile('systemctl', ['is-active', name], (_e, out) => res(String(out).trim() === 'active')));
 
 function safeRel(p = '') {
-  const n = path.posix.normalize('/' + String(p)).slice(1);
+  const n = path.posix.normalize('/' + String(p ?? '')).slice(1);
   if (n.split('/').includes('..')) throw new Error('chemin invalide');
   return n.replace(/\/$/, '');
 }
@@ -177,23 +177,34 @@ const routes = {
   }),
   'GET /api/logs': async () => ({ text: tail(LOG_FILE, 300) }),
   'GET /api/list': async (q) => {
-    const remote = safeRel(q.get('path'));
-    const { list } = await rc('operations/list', { fs: 'secret:', remote });
-    return { path: remote, items: list.map(({ Name, Path, Size, ModTime, IsDir }) => ({ Name, Path, Size, ModTime, IsDir })) };
+    const path0 = safeRel(q.get('path'));
+    const src = resolveSource(q.get('source'), path0);
+    if (src.datesFs) { // racine des archives : un dossier par synchronisation, nomme par sa date
+      const { list } = await rc('operations/list', { fs: src.datesFs, remote: '', opt: { dirsOnly: true } });
+      return { path: '', items: list.map((d) => ({ Name: `Archives du ${d.Name.replace(/^(\d{4})-(\d\d)-(\d\d)-(\d\d)-(\d\d)$/, '$3/$2/$1 $4h$5')}`, Path: d.Name, Size: -1, ModTime: d.ModTime, IsDir: true })) };
+    }
+    const prefix = src.prefix ? `${src.prefix}/` : '';
+    const { list } = await rc('operations/list', { fs: src.fs, remote: src.remote });
+    return { path: path0, items: list.map(({ Name, Path, Size, ModTime, IsDir }) => ({ Name, Path: prefix + Path, Size, ModTime, IsDir })) };
   },
   'POST /api/restore': async (_q, body) => {
-    const src = safeRel(body.path);
-    const dst = safeRel(body.dest || src);
+    const src0 = safeRel(body.path);
+    const rs = body.trashed ? { fs: driveHistory.trashFs(), remote: src0 } : resolveSource(body.source, src0);
+    if (rs.datesFs) throw new Error('choisis une date d\'archive');
+    const src = rs.remote;
+    const dst = safeRel(body.dest || (rs.prefix ? `archives-${rs.prefix}/${src}` : src));
     const toNas = body.target === 'nas';
     const root = toNas ? nasFs() : RESTORE_ROOT;
     const label = toNas ? nasLabel() : RESTORE_ROOT;
     const join = (a, b) => (b ? `${a.replace(/\/$/, '')}/${b}` : a);
     // srcFs peut viser la corbeille Drive (fichiers supprimes) pour l'historique
-    const srcRoot = body.trashed ? 'secret,drive_trashed_only=true:' : 'secret:';
+    const srcRoot = rs.fs;
     const job = body.isDir
       ? await rc('sync/copy', { srcFs: `${srcRoot}${src}`, dstFs: join(root, dst), _async: true })
       : await rc('operations/copyfile', { srcFs: srcRoot, srcRemote: src, dstFs: root, dstRemote: dst, _async: true });
-    restores.unshift({ jobid: job.jobid, path: src || '/', dest: join(label, dst), start: Date.now() });
+    const rid = String(body.source || '').split('@')[0];
+    const srcLabel = body.source && body.source !== 'primary' ? ` [${rs.prefix ? `archives ${rs.prefix} de` : 'copie'} ${replicas.list().find((r) => r.id === rid)?.label || rid}]` : '';
+    restores.unshift({ jobid: job.jobid, path: (src || '/') + srcLabel, dest: join(label, dst), start: Date.now() });
     restores.splice(30); saveRestores();
     return { jobid: job.jobid };
   },
@@ -219,6 +230,21 @@ const settings = require('./settings');
 const alerts = require('./alerts');
 const monitor = require('./monitor');
 const driveHistory = require('./history');
+const replicas = require('./replicas');
+// Source d'une restauration : le principal ("secret:") ou une copie dechiffree a la volee avec les memes cles
+// "copieN@archives" : archives datees de la copie (fichiers supprimes ou remplaces chez le principal)
+function resolveSource(source, p) {
+  if (!source || source === 'primary') return { fs: 'secret:', remote: p };
+  const [id, kind] = String(source).split('@');
+  const r = replicas.list().find((x) => x.id === id);
+  if (!r) throw new Error('copie inconnue');
+  if (kind !== 'archives') return { fs: driveHistory.cryptOn(`${r.id}:${r.root}`), remote: p };
+  const arch = `${r.id}:${replicas.archiveRoot(r)}`;
+  if (!p) return { datesFs: arch };
+  const [date, ...rest] = p.split('/');
+  if (!/^\d{4}-\d\d-\d\d-\d\d-\d\d$/.test(date)) throw new Error('archive inconnue');
+  return { fs: driveHistory.cryptOn(`${arch}/${date}`), remote: rest.join('/'), prefix: date };
+}
 const RCLONE_BIN = process.env.RCLONE_BIN || 'rclone';
 const q = (v) => `"${String(v).replace(/"/g, '""')}"`; // valeur entre guillemets pour une chaine de connexion rclone
 function nasFs(n = settings.load().nas) {
@@ -243,6 +269,13 @@ Object.assign(routes, {
     return { ok: true, entries: list.length, label: nasLabel() };
   },
   'GET /api/monitor': async () => monitor.status(),
+  'GET /api/replicas': async () => replicas.status(),
+  'POST /api/replicas/run': async (_q, b) => { replicas.run(String(b.id)).catch(() => {}); return { started: true }; },
+  'POST /api/replicas/remove': async (_q, b) => replicas.remove(String(b.id)),
+  'POST /api/replicas/toggle': async (_q, b) => {
+    const s = settings.load(); const r = (s.replicas || []).find((x) => x.id === b.id);
+    if (!r) throw new Error('copie inconnue'); r.enabled = !!b.enabled; settings.save(s); return { ok: true };
+  },
   'GET /api/trash/list': async (qs) => {
     const remote = safeRel(qs.get('path'));
     const { list } = await rc('operations/list', { fs: driveHistory.trashFs(), remote });
@@ -266,6 +299,7 @@ Object.assign(routes, {
 });
 
 const setupState = routes['GET /api/setup/state'];
+setInterval(() => { try { replicas.tick(); } catch (e) { console.error('copies :', e.message); } }, 60_000);
 setInterval(() => monitor.tick({
   rc, serviceActive,
   isConfigured: async () => { const s = await setupState().catch(() => null); return !!(s && s.crypt && s.smb); },

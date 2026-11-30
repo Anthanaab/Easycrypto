@@ -69,7 +69,8 @@
 </header>
 <div id="wizard" class="wiz" hidden>
   <section class="step" id="st1">
-    <h2>1. Connecter le stockage cloud <span id="provName" class="muted"></span></h2>
+    <h2><span id="st1title">1. Connecter le stockage cloud</span> <span id="provName" class="muted"></span></h2>
+    <p id="replicaCancel" hidden class="muted">La copie reçoit les mêmes données chiffrées que le principal, avec les mêmes clés. <a id="replicaBack">Annuler</a></p>
     <div id="st1warn" class="alert" hidden>Tu utilises le client Google partagé de rclone, que Google retire en 2026 :
       la passerelle cessera d'envoyer quand il sera coupé. <a id="st1redo">Configurer mon propre client Google</a></div>
     <p><a id="changeProv" hidden>Changer de fournisseur ou refaire la connexion</a></p>
@@ -257,10 +258,28 @@
   </section>
 
   <section class="wide">
+    <h2>Copies secondaires</h2>
+    <div class="muted" style="margin-bottom:8px">La sauvegarde chiffrée est recopiée telle quelle chez d'autres fournisseurs, avec les mêmes clés.
+      Les fichiers supprimés ou modifiés chez le principal sont gardés dans des archives datées chez la copie.</div>
+    <div class="scroll"><table><thead><tr><th>Copie</th><th>Dernière synchronisation</th><th></th></tr></thead>
+    <tbody id="replicaRows"><tr><td colspan="3" class="muted">Aucune copie secondaire</td></tr></tbody></table></div>
+    <div class="row" style="justify-content:flex-start;gap:12px;flex-wrap:wrap;align-items:end;margin-top:8px">
+      <button class="primary" id="addReplica">Ajouter une copie</button>
+      <label>Heure de synchronisation (0 à 23)<input type="text" data-s="replicaOpts.hour" style="width:90px"></label>
+      <label>Garder les archives (jours)<input type="text" data-s="replicaOpts.retentionDays" style="width:90px"></label>
+      <button data-save="replicaOpts">Enregistrer</button>
+    </div>
+    <div class="err" id="errReplicaOpts"></div>
+  </section>
+
+  <section class="wide">
     <h2>Restaurer</h2>
     <div class="choice">
       <button id="modeCur" class="primary">Fichiers actuels</button>
       <button id="modeTrash" hidden>Fichiers supprimés (30 jours)</button>
+    </div>
+    <div class="row" style="justify-content:flex-start;gap:16px;flex-wrap:wrap;margin-bottom:6px">
+      <span class="muted">Depuis :</span> <select id="sourceSel"><option value="primary">Principal</option></select>
     </div>
     <div class="row" style="justify-content:flex-start;gap:16px;flex-wrap:wrap;margin-bottom:6px">
       <span class="muted">Restaurer vers :</span>
@@ -355,7 +374,8 @@ async function refreshStatus() {
 
     const d = s.daily, p = pct(d.sent, d.limit);
     if (s.provider) { $('cloudTitle').textContent = s.provider.label;
-      if (hasHistory !== s.provider.history) { hasHistory = s.provider.history; $('modeTrash').hidden = !hasHistory; if (!hasHistory && trashMode) setMode(false); } }
+      $('sourceSel').options[0].textContent = `Principal (${s.provider.label})`;
+      if (hasHistory !== s.provider.history) { hasHistory = s.provider.history; $('modeTrash').hidden = !hasHistory || source() !== 'primary'; if (!hasHistory && trashMode) setMode(false); } }
     if (!d.limit) {
       $('dailyTitle').textContent = 'Envoyé (24 h glissantes)'; $('dailyBig').textContent = fmtB(d.sent); setBar('dailyBar', 0);
       $('dailySub').textContent = `Pas de limite d'envoi quotidienne chez ${s.provider?.label || 'ce fournisseur'}.`;
@@ -409,19 +429,21 @@ async function refreshResources() {
 
 let cwd = '', trashMode = false, hasHistory = false;
 const target = () => document.querySelector('input[name=target]:checked').value;
+const source = () => $('sourceSel').value;
+$('sourceSel').onchange = () => { $('modeTrash').hidden = !hasHistory || source() !== 'primary'; if (trashMode) setMode(false); else browse(''); };
 async function browse(p) {
   cwd = p;
   const parts = p ? p.split('/') : [];
   $('crumbs').innerHTML = `<a data-p="">${trashMode ? 'Corbeille' : 'Sauvegarde chiffrée'}</a>` + parts.map((x, i) =>
     ` / <a data-p="${esc(parts.slice(0, i + 1).join('/'))}">${esc(x)}</a>`).join('');
   try {
-    const { items } = await api(`/api/${trashMode ? 'trash/list' : 'list'}?path=${encodeURIComponent(p)}`);
+    const { items } = await api(`/api/${trashMode ? 'trash/list' : 'list'}?path=${encodeURIComponent(p)}&source=${encodeURIComponent(source())}`);
     items.sort((a, b) => (b.IsDir - a.IsDir) || a.Name.localeCompare(b.Name));
     $('browser').innerHTML = items.map((it) => `<tr>
       <td>${it.IsDir ? `<a data-p="${esc(it.Path)}">📁 ${esc(it.Name)}</a>` : esc(it.Name)}</td>
       <td class="n">${it.IsDir ? '' : fmtB(it.Size)}</td>
       <td class="n">${new Date(it.ModTime).toLocaleString('fr-FR')}</td>
-      <td class="n">${!it.IsDir && !trashMode && hasHistory ? `<button data-v="${esc(it.Path)}">Versions</button> ` : ''}<button data-r="${esc(it.Path)}" data-d="${it.IsDir ? 1 : 0}">Restaurer</button></td></tr>`).join('')
+      <td class="n">${!it.IsDir && !trashMode && hasHistory && source() === 'primary' ? `<button data-v="${esc(it.Path)}">Versions</button> ` : ''}<button data-r="${esc(it.Path)}" data-d="${it.IsDir ? 1 : 0}">Restaurer</button></td></tr>`).join('')
       || `<tr><td colspan="4" class="muted">${trashMode ? 'Rien dans la corbeille ici' : 'Dossier vide'}</td></tr>`;
   } catch (e) { $('browser').innerHTML = `<tr><td colspan="4"><span class="bad">${esc(e.message)}</span>
       · <a data-p="${esc(p)}">Réessayer</a></td></tr>`; }
@@ -434,7 +456,7 @@ document.addEventListener('click', async (ev) => {
   const a = ev.target.closest('[data-p]'); if (a) return browse(a.dataset.p);
   const b = ev.target.closest('[data-r]');
   if (b) { b.disabled = true; b.textContent = 'Lancé';
-    try { await jpost('/api/restore', { path: b.dataset.r, isDir: b.dataset.d === '1', target: target(), trashed: trashMode }); refreshJobs(); }
+    try { await jpost('/api/restore', { path: b.dataset.r, isDir: b.dataset.d === '1', target: target(), trashed: trashMode, source: source() }); refreshJobs(); }
     catch (e) { b.textContent = 'Échec'; b.title = e.message; } }
   const v = ev.target.closest('[data-v]');
   if (v) {
@@ -480,7 +502,7 @@ async function loadSettings() {
     $('targetNas').disabled = !(st.nas.host && st.nas.share);
   } catch {}
 }
-const NUM = ['alerts.noBackupDays', 'alerts.email.port', 'restoreTest.weekday', 'restoreTest.hour', 'restoreTest.files'];
+const NUM = ['replicaOpts.hour', 'replicaOpts.retentionDays', 'alerts.noBackupDays', 'alerts.email.port', 'restoreTest.weekday', 'restoreTest.hour', 'restoreTest.files'];
 document.querySelectorAll('[data-save]').forEach((btn) => btn.onclick = async () => {
   const group = btn.dataset.save, patch = {}, err = $('err' + group[0].toUpperCase() + group.slice(1));
   document.querySelectorAll(`[data-s^="${group}."]`).forEach((el) => { let v = el.type === 'checkbox' ? el.checked : el.value.trim();
@@ -497,7 +519,36 @@ $('testAlert').onclick = async () => { $('errAlerts').textContent = 'Envoi…';
 $('testNas').onclick = async () => { $('errNas').textContent = 'Connexion…';
   try { const r = await jpost('/api/nas/test'); $('errNas').innerHTML = `<span class="ok">Connexion réussie à ${esc(r.label)}</span>`; }
   catch (e) { $('errNas').textContent = e.message; } };
-loadSettings(); refreshMonitor(); setInterval(refreshMonitor, 15000);
+// ---------- Copies secondaires ----------
+async function refreshReplicas() {
+  try { const { replicas } = await api('/api/replicas');
+    $('replicaRows').innerHTML = replicas.length ? replicas.map((r) => {
+      const last = r.lastRun ? `<span class="${r.lastRun.ok ? 'ok' : 'bad'}">${r.lastRun.ok ? 'réussie' : 'échec'}</span> ${ago(r.lastRun.at)}`
+        + (r.lastRun.ok ? ` <span class="muted">(${Math.round(r.lastRun.ms / 60000)} min)</span>` : `<div class="muted">${esc(r.lastRun.error || '')}</div>`) : 'jamais';
+      return `<tr><td><b>${esc(r.label)}</b> <span class="muted">${esc(r.id)}${r.enabled === false ? ' · en pause' : ''}</span></td>
+        <td>${r.running ? `en cours… <div class="muted" style="font-size:12px">${esc(r.progress || '')}</div>` : last}</td>
+        <td class="n"><button data-rrun="${esc(r.id)}" ${r.running ? 'disabled' : ''}>Synchroniser</button>
+          <button data-rtog="${esc(r.id)}" data-en="${r.enabled === false ? 1 : 0}">${r.enabled === false ? 'Reprendre' : 'Pause'}</button>
+          <button data-rdel="${esc(r.id)}">Retirer</button></td></tr>`; }).join('')
+      : '<tr><td colspan="3" class="muted">Aucune copie secondaire</td></tr>';
+    const cur = source();
+    $('sourceSel').innerHTML = $('sourceSel').options[0].outerHTML + replicas.map((r) => `<option value="${esc(r.id)}">Copie ${esc(r.label)}</option>
+      <option value="${esc(r.id)}@archives">Archives de la copie ${esc(r.label)} (supprimés ou modifiés)</option>`).join('');
+    $('sourceSel').value = [...$('sourceSel').options].some((o) => o.value === cur) ? cur : 'primary';
+  } catch {}
+}
+document.addEventListener('click', async (ev) => {
+  const run = ev.target.closest('[data-rrun]'); if (run) { run.disabled = true; await jpost('/api/replicas/run', { id: run.dataset.rrun }).catch(() => {}); setTimeout(refreshReplicas, 800); }
+  const tog = ev.target.closest('[data-rtog]'); if (tog) { await jpost('/api/replicas/toggle', { id: tog.dataset.rtog, enabled: tog.dataset.en === '1' }).catch(() => {}); refreshReplicas(); }
+  const del = ev.target.closest('[data-rdel]');
+  if (del) {
+    if (del.dataset.sure !== '1') { del.dataset.sure = '1'; del.textContent = 'Confirmer (les données restent chez le fournisseur)'; return; }
+    await jpost('/api/replicas/remove', { id: del.dataset.rdel }).catch(() => {}); refreshReplicas();
+  }
+});
+$('addReplica').onclick = () => { replicaMode = true; forceWizard = true; redoDrive = true; provTouched = true; $('provSel').value = 'protondrive'; loadSetup(); };
+
+loadSettings(); refreshMonitor(); refreshReplicas(); setInterval(refreshMonitor, 15000); setInterval(refreshReplicas, 10000);
 
 async function refreshJobs() {
   try { const { jobs } = await api('/api/jobs');
@@ -515,14 +566,14 @@ setInterval(refreshLogs, 5000); setInterval(refreshJobs, 5000);
 
 // ---------- Assistant de configuration ----------
 const post = (p, body) => api(p, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body || {}) });
-let setup = null, forceWizard = false, keysShown = false, redoDrive = false, provTouched = false;
+let setup = null, forceWizard = false, keysShown = false, redoDrive = false, provTouched = false, replicaMode = false;
 function updateProv() {
   const t = $('provSel').value, keys = t === 'b2' || t === 's3' || t === 'protondrive';
   $('protonFields').hidden = t !== 'protondrive'; $('bucketLbl').hidden = $('bucketTip').hidden = t === 'protondrive';
   $('clientHelp').hidden = t !== 'drive'; $('pcloudBox').hidden = t !== 'pcloud';
   $('keysBox').hidden = !keys; $('oauthBox').hidden = keys; if (keys) $('driveStep2').hidden = true;
   $('s3Fields').hidden = t !== 's3'; $('b2Fields').hidden = t !== 'b2';
-  const sw = setup && setup.crypt && setup.provider && setup.provider.type !== t;
+  const sw = !replicaMode && setup && setup.crypt && setup.provider && setup.provider.type !== t;
   $('switchBox').hidden = !sw; if (sw) $('switchFrom').textContent = setup.provider.label;
 }
 $('provSel').onchange = () => { provTouched = true; $('driveStep2').hidden = true; updateProv(); };
@@ -538,11 +589,15 @@ async function loadSetup() {
     $(id + 'body').hidden = i !== cur;
   });
   $('st1warn').hidden = !(setup.drive && !setup.ownClient);
-  $('provName').textContent = setup.provider ? `(${setup.provider.label})` : '';
+  $('provName').textContent = setup.provider && !replicaMode ? `(${setup.provider.label})` : '';
   if (setup.provider && !provTouched) $('provSel').value = setup.provider.type;
   updateProv();
   if (redoDrive) { $('st1body').hidden = false; $('st1').classList.add('cur'); }
-  $('changeProv').hidden = !(forceWizard && setup.drive && !redoDrive);
+  ['st2', 'st3', 'st4'].forEach((id) => { $(id).hidden = replicaMode; });
+  if (replicaMode) $('st1').classList.remove('done');
+  $('st1title').textContent = replicaMode ? 'Ajouter une copie secondaire' : '1. Connecter le stockage cloud';
+  $('replicaCancel').hidden = !replicaMode;
+  $('changeProv').hidden = !(forceWizard && setup.drive && !redoDrive) || replicaMode;
   if (setup.running && forceWizard) showUnasInfo();
   const complete = done.every(Boolean);
   $('clientBanner').hidden = !(complete && !setup.ownClient) || forceWizard;
@@ -556,6 +611,8 @@ function showUnasInfo() {
 }
 $('openWiz').onclick = () => { forceWizard = true; loadSetup(); };
 $('bannerFix').onclick = () => $('st1redo').click();
+function leaveReplica() { replicaMode = false; forceWizard = false; redoDrive = false; provTouched = false; $('driveStep2').hidden = true; loadSetup(); refreshReplicas(); }
+$('replicaBack').onclick = leaveReplica;
 $('changeProv').onclick = () => { redoDrive = true; loadSetup(); };
 $('st1redo').onclick = () => { forceWizard = true; redoDrive = true; loadSetup(); };
 $('toDash').onclick = () => { forceWizard = false; redoDrive = false; loadSetup(); };
@@ -565,7 +622,7 @@ $('driveStart').onclick = async (ev) => {
   const type = $('provSel').value, isDrive = type === 'drive';
   const shared = $('gcShared').checked, clientId = $('gcId').value.trim(), clientSecret = $('gcSecret').value.trim();
   if (isDrive && !shared && !clientId) { fail('st1err', new Error('saisis ton ID client Google, ou coche le client partagé')); busy(ev.target, false); return; }
-  try { const { googleUrl } = await post('/api/setup/drive/start', { provider: type, confirmSwitch: $('switchOk').checked,
+  try { const { googleUrl } = await post('/api/setup/drive/start', { provider: type, confirmSwitch: $('switchOk').checked, role: replicaMode ? 'replica' : 'primary',
       ...(isDrive && !shared ? { clientId, clientSecret } : {}) });
     $('googleLink').href = googleUrl; $('driveStep2').hidden = false; window.open(googleUrl, '_blank', 'noopener'); }
   catch (e) { fail('st1err', e); }
@@ -577,7 +634,8 @@ $('keysConnect').onclick = async (ev) => {
   const body = type === 'protondrive' ? { username: $('pmUser').value, password: $('pmPass').value, otp: $('pmOtp').value, mailboxPassword: $('pmMbx').value }
     : type === 'b2' ? { keyId: $('b2id').value, key: $('b2key').value }
     : { s3provider: $('s3prov').value, accessKey: $('s3ak').value, secretKey: $('s3sk').value, endpoint: $('s3ep').value, region: $('s3rg').value };
-  try { await post('/api/setup/keys', { provider: type, bucket: $('bucket').value, confirmSwitch: $('switchOk').checked, ...body });
+  try { await post('/api/setup/keys', { provider: type, bucket: $('bucket').value, confirmSwitch: $('switchOk').checked, role: replicaMode ? 'replica' : 'primary', ...body });
+    if (replicaMode) { $('b2key').value = $('s3sk').value = $('pmPass').value = $('pmOtp').value = $('pmMbx').value = ''; busy(ev.target, false, 'Connecter'); return leaveReplica(); }
     redoDrive = false; $('b2key').value = $('s3sk').value = $('pmPass').value = $('pmOtp').value = $('pmMbx').value = ''; await loadSetup(); }
   catch (e) { fail('st1err', e); }
   busy(ev.target, false, 'Connecter');
@@ -585,6 +643,7 @@ $('keysConnect').onclick = async (ev) => {
 $('driveFinish').onclick = async (ev) => {
   $('st1err').textContent = ''; busy(ev.target, true, 'Vérification…');
   try { await post('/api/setup/drive/finish', { url: $('driveUrl').value, pcloudRegion: $('pcloudRegion').value });
+    if (replicaMode) { $('driveUrl').value = ''; busy(ev.target, false, 'Valider'); return leaveReplica(); }
     redoDrive = false; $('driveStep2').hidden = true; $('driveUrl').value = $('gcSecret').value = ''; await loadSetup(); }
   catch (e) { fail('st1err', e); }
   busy(ev.target, false, 'Valider');

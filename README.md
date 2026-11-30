@@ -53,6 +53,12 @@ Choix dans l'assistant (etape 1) : **Google Drive** (par defaut), OneDrive, Drop
 Le chiffrement est identique partout. Specifique a Google Drive : limite de 750 Go/jour (debit bride
 automatiquement), corbeille et anciennes versions dans l'interface. Changer de fournisseur garde les
 memes cles mais repart d'une sauvegarde vide chez le nouveau.
+**Plusieurs fournisseurs a la fois** : un principal (celui que le NAS remplit en direct) et autant de
+**copies secondaires** que voulu (section « Copies secondaires »). Chaque nuit, a l'heure choisie, la
+sauvegarde chiffree du principal est recopiee telle quelle chez chaque copie (memes octets, memes cles,
+rien n'est dechiffre). Les fichiers supprimes ou remplaces chez le principal sont deplaces dans
+`unas-backup-archives/<date>` chez la copie et gardes N jours (30 par defaut). La restauration peut se faire
+depuis le principal, une copie, ou les archives d'une copie.
 Proton Drive : module rclone en beta (pas d'API publique chez Proton), plus lent et susceptible de casser.
 
 ## Fonctions de l'interface

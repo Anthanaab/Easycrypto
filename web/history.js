@@ -94,4 +94,4 @@ async function restoreVersion(p, revId, destFs) {
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 }
 
-module.exports = { trashFs, versions, restoreVersion };
+module.exports = { trashFs, versions, restoreVersion, cryptOn };
