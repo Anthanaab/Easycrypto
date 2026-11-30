@@ -20,7 +20,17 @@
   body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.45 system-ui, sans-serif; }
   header { padding: 16px; display: flex; gap: 12px; align-items: baseline; flex-wrap: wrap; }
   h1 { font-size: 18px; margin: 0; }
-  main { padding: 0 16px 32px; display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
+  main { padding: 0 16px 32px; }
+  .pane { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
+  .pane.cfg { max-width: 1100px; margin: 0 auto; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); }
+  .pane.cfg input[type=text], .pane.cfg input[type=password] { max-width: 480px; }
+  .pane.narrow { max-width: 980px; margin: 0 auto; grid-template-columns: 1fr; }
+  nav.tabs { display: flex; gap: 4px; padding: 0 16px 12px; flex-wrap: wrap; border-bottom: 1px solid var(--line); margin-bottom: 14px; }
+  nav.tabs button { border: 0; background: transparent; padding: 7px 12px; border-radius: 6px; color: var(--muted); font-weight: 500; }
+  nav.tabs button.on { background: var(--card); color: var(--text); box-shadow: inset 0 0 0 1px var(--line); }
+  .span2 { grid-column: span 2; } @media (max-width: 700px) { .span2 { grid-column: auto; } }
+  .section-intro { color: var(--muted); margin: -4px 0 10px; }
+  .mini td { padding: 6px 4px; }
   section { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 14px; min-width: 0; }
   section.wide { grid-column: 1 / -1; }
   h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 0 0 10px; }
@@ -40,7 +50,7 @@
   button { font: inherit; padding: 3px 10px; border-radius: 6px; border: 1px solid var(--line); background: var(--bg); color: var(--text); cursor: pointer; }
   button:hover { border-color: var(--accent); }
   a { color: var(--accent); cursor: pointer; text-decoration: none; }
-  pre { margin: 0; max-height: 320px; overflow: auto; font-size: 12px; white-space: pre-wrap; word-break: break-all; }
+  pre { margin: 0; max-height: 70vh; overflow: auto; font-size: 12px; white-space: pre-wrap; word-break: break-all; }
   .scroll { overflow-x: auto; }
   .wiz { max-width: 760px; margin: 0 auto; padding: 0 16px 32px; display: grid; gap: 12px; }
   .step { opacity: .55; } .step.cur { opacity: 1; } .step.done h2::after { content: '  ✓'; color: var(--ok); }
@@ -65,8 +75,13 @@
 <header>
   <h1>Passerelle de chiffrement</h1>
   <span id="services" class="muted">chargement…</span>
-  <button id="openWiz" style="margin-left:auto">Configuration</button>
 </header>
+<nav class="tabs" id="tabs">
+  <button data-tab="dash" class="on">Tableau de bord</button>
+  <button data-tab="restore">Restaurer</button>
+  <button data-tab="config">Configuration</button>
+  <button data-tab="logs">Journal</button>
+</nav>
 <div id="wizard" class="wiz" hidden>
   <section class="step" id="st1">
     <h2><span id="st1title">1. Connecter le stockage cloud</span> <span id="provName" class="muted"></span></h2>
@@ -194,6 +209,7 @@
 <div id="clientBanner" class="wiz" hidden><div class="alert">Le client Google partagé de rclone est retiré en 2026.
   <a id="bannerFix">Configure ton propre client Google</a> pour que les envois ne s'arrêtent pas.</div></div>
 <main id="dash">
+<div class="pane" data-pane="dash">
   <section>
     <h2 id="dailyTitle">Envoyé (24 h glissantes)</h2>
     <div class="big" id="dailyBig">–</div>
@@ -214,7 +230,23 @@
     <div class="bar"><i id="driveBar" style="width:0"></i></div>
     <div class="muted" id="driveSub"></div>
   </section>
-
+  <section>
+    <h2>Surveillance</h2>
+    <div class="row"><span class="muted">Dernière connexion du NAS</span><span id="monNas">–</span></div>
+    <div class="row"><span class="muted">Dernier envoi vers le cloud</span><span id="monUp">–</span></div>
+    <div class="row"><span class="muted">Dernier test de restauration</span><span id="monTest">–</span></div>
+    <div id="monTestDetail" class="muted" style="font-size:12px"></div>
+    <p><button id="runTest">Tester une restauration maintenant</button></p>
+  </section>
+  <section class="span2">
+    <h2>Copies secondaires</h2>
+    <table class="mini"><tbody id="replicaMini"><tr><td class="muted">Aucune copie. <a data-goto="config">En ajouter une</a></td></tr></tbody></table>
+  </section>
+  <section class="wide">
+    <h2>Envois en cours</h2>
+    <div class="scroll"><table><thead><tr><th>Fichier (nom en clair)</th><th class="n">Taille</th><th class="n">Progression</th><th class="n">Débit</th></tr></thead>
+    <tbody id="transfers"><tr><td colspan="4" class="muted">Aucun envoi</td></tr></tbody></table></div>
+  </section>
   <section>
     <h2>Processeur</h2>
     <svg class="spark" id="cpuSpark" viewBox="0 0 300 90" preserveAspectRatio="none"></svg>
@@ -241,38 +273,9 @@
     <div class="row"><span class="muted">Disque du cache</span><span id="diskAll">–</span></div>
     <div class="bar"><i id="diskBar" style="width:0"></i></div>
   </section>
-
-  <section class="wide">
-    <h2>Envois en cours</h2>
-    <div class="scroll"><table><thead><tr><th>Fichier (nom en clair)</th><th class="n">Taille</th><th class="n">Progression</th><th class="n">Débit</th></tr></thead>
-    <tbody id="transfers"><tr><td colspan="4" class="muted">Aucun envoi</td></tr></tbody></table></div>
-  </section>
-
+</div>
+<div class="pane narrow" data-pane="restore" hidden>
   <section>
-    <h2>Surveillance</h2>
-    <div class="row"><span class="muted">Dernière connexion du NAS</span><span id="monNas">–</span></div>
-    <div class="row"><span class="muted">Dernier envoi vers le cloud</span><span id="monUp">–</span></div>
-    <div class="row"><span class="muted">Dernier test de restauration</span><span id="monTest">–</span></div>
-    <div id="monTestDetail" class="muted" style="font-size:12px"></div>
-    <p><button id="runTest">Tester une restauration maintenant</button></p>
-  </section>
-
-  <section class="wide">
-    <h2>Copies secondaires</h2>
-    <div class="muted" style="margin-bottom:8px">La sauvegarde chiffrée est recopiée telle quelle chez d'autres fournisseurs, avec les mêmes clés.
-      Les fichiers supprimés ou modifiés chez le principal sont gardés dans des archives datées chez la copie.</div>
-    <div class="scroll"><table><thead><tr><th>Copie</th><th>Dernière synchronisation</th><th></th></tr></thead>
-    <tbody id="replicaRows"><tr><td colspan="3" class="muted">Aucune copie secondaire</td></tr></tbody></table></div>
-    <div class="row" style="justify-content:flex-start;gap:12px;flex-wrap:wrap;align-items:end;margin-top:8px">
-      <button class="primary" id="addReplica">Ajouter une copie</button>
-      <label>Heure de synchronisation (0 à 23)<input type="text" data-s="replicaOpts.hour" style="width:90px"></label>
-      <label>Garder les archives (jours)<input type="text" data-s="replicaOpts.retentionDays" style="width:90px"></label>
-      <button data-save="replicaOpts">Enregistrer</button>
-    </div>
-    <div class="err" id="errReplicaOpts"></div>
-  </section>
-
-  <section class="wide">
     <h2>Restaurer</h2>
     <div class="choice">
       <button id="modeCur" class="primary">Fichiers actuels</button>
@@ -293,12 +296,34 @@
     <h2 style="margin-top:14px">Tâches de restauration</h2>
     <div class="scroll"><table><tbody id="jobs"><tr><td class="muted">Aucune</td></tr></tbody></table></div>
   </section>
-
-  <section class="wide" id="settingsSec">
-    <h2>Réglages</h2>
-    <div class="grid3">
-      <div>
-        <h3>Alertes</h3>
+</div>
+<div class="pane cfg" data-pane="config" hidden>
+  <section class="wide">
+    <h2>Fournisseur principal</h2>
+    <p class="section-intro">Le stockage que le NAS remplit en direct, à travers le chiffrement.</p>
+    <div class="row"><span class="muted">Fournisseur</span><span id="cfgProv">–</span></div>
+    <div class="row"><span class="muted">Dossier</span><span id="cfgRoot">–</span></div>
+    <div class="row"><span class="muted">Partage pour l'UNAS</span><span id="cfgShare">–</span></div>
+    <p><button class="primary" id="cfgChange">Changer de fournisseur ou refaire la connexion</button>
+       <button id="openWiz">Revoir l'assistant</button></p>
+  </section>
+  <section class="wide">
+    <h2>Copies secondaires</h2>
+    <div class="muted" style="margin-bottom:8px">La sauvegarde chiffrée est recopiée telle quelle chez d'autres fournisseurs, avec les mêmes clés.
+      Les fichiers supprimés ou modifiés chez le principal sont gardés dans des archives datées chez la copie.</div>
+    <div class="scroll"><table><thead><tr><th>Copie</th><th>Dernière synchronisation</th><th></th></tr></thead>
+    <tbody id="replicaRows"><tr><td colspan="3" class="muted">Aucune copie secondaire</td></tr></tbody></table></div>
+    <div class="row" style="justify-content:flex-start;gap:12px;flex-wrap:wrap;align-items:end;margin-top:8px">
+      <button class="primary" id="addReplica">Ajouter une copie</button>
+      <label>Heure de synchronisation (0 à 23)<input type="text" data-s="replicaOpts.hour" style="width:90px"></label>
+      <label>Garder les archives (jours)<input type="text" data-s="replicaOpts.retentionDays" style="width:90px"></label>
+      <button data-save="replicaOpts">Enregistrer</button>
+    </div>
+    <div class="err" id="errReplicaOpts"></div>
+  </section>
+  <section>
+    <h2>Alertes</h2>
+    <p class="section-intro">Être prévenu quand quelque chose ne va pas.</p>
         <label>Prévenir si aucune sauvegarde depuis (jours, 0 = jamais)<input type="text" data-s="alerts.noBackupDays"></label>
         <details><summary>ntfy</summary>
           <label>Adresse du sujet<input type="text" data-s="alerts.ntfy.url" placeholder="https://ntfy.sh/mon-sujet-secret"></label>
@@ -316,9 +341,10 @@
           <label>Destinataire<input type="text" data-s="alerts.email.to"></label></details>
         <p><button class="primary" data-save="alerts">Enregistrer</button> <button id="testAlert">Envoyer un test</button></p>
         <div class="err" id="errAlerts"></div>
-      </div>
-      <div>
-        <h3>Partage du NAS pour les restaurations</h3>
+  </section>
+  <section>
+    <h2>Partage du NAS pour les restaurations</h2>
+    <p class="section-intro">Où envoyer les fichiers quand tu choisis « restaurer vers l'UNAS ».</p>
         <label>Adresse de l'UNAS<input type="text" data-s="nas.host" placeholder="192.168.50.10"></label>
         <label>Partage SMB<input type="text" data-s="nas.share" placeholder="Restaurations"></label>
         <label>Utilisateur<input type="text" data-s="nas.user"></label>
@@ -326,9 +352,9 @@
         <label>Sous-dossier<input type="text" data-s="nas.dir"></label>
         <p><button class="primary" data-save="nas">Enregistrer</button> <button id="testNas">Tester la connexion</button></p>
         <div class="err" id="errNas"></div>
-      </div>
-      <div>
-        <h3>Test de restauration automatique</h3>
+  </section>
+  <section>
+    <h2>Test de restauration automatique</h2>
         <label><input type="checkbox" data-s="restoreTest.enabled"> Activé</label>
         <label>Jour <select data-s="restoreTest.weekday"><option value="1">Lundi</option><option value="2">Mardi</option><option value="3">Mercredi</option>
           <option value="4">Jeudi</option><option value="5">Vendredi</option><option value="6">Samedi</option><option value="0">Dimanche</option></select></label>
@@ -337,14 +363,14 @@
         <p class="muted" style="font-size:12px">Chaque fichier est téléchargé et déchiffré en entier. Le chiffrement authentifie chaque bloc : un fichier abîmé dans le cloud fait échouer le test et déclenche une alerte.</p>
         <p><button class="primary" data-save="restoreTest">Enregistrer</button></p>
         <div class="err" id="errRestoreTest"></div>
-      </div>
-    </div>
   </section>
-
-  <section class="wide">
+</div>
+<div class="pane narrow" data-pane="logs" hidden>
+  <section>
     <h2>Journal</h2>
     <pre id="logs">–</pre>
   </section>
+</div>
 </main>
 <script>
 const $ = (id) => document.getElementById(id);
@@ -531,6 +557,10 @@ async function refreshReplicas() {
           <button data-rtog="${esc(r.id)}" data-en="${r.enabled === false ? 1 : 0}">${r.enabled === false ? 'Reprendre' : 'Pause'}</button>
           <button data-rdel="${esc(r.id)}">Retirer</button></td></tr>`; }).join('')
       : '<tr><td colspan="3" class="muted">Aucune copie secondaire</td></tr>';
+    $('replicaMini').innerHTML = replicas.length ? replicas.map((r) => `<tr><td><b>${esc(r.label)}</b>${r.enabled === false ? ' <span class="muted">· en pause</span>' : ''}</td>
+      <td>${r.running ? `<span class="muted">en cours… ${esc(r.progress || '')}</span>` : r.lastRun ? `<span class="${r.lastRun.ok ? 'ok' : 'bad'}">${r.lastRun.ok ? 'à jour' : 'échec'}</span> <span class="muted">${ago(r.lastRun.at)}</span>` : '<span class="muted">jamais synchronisée</span>'}</td>
+      <td class="n"><button data-rrun="${esc(r.id)}" ${r.running ? 'disabled' : ''}>Synchroniser</button></td></tr>`).join('')
+      : '<tr><td class="muted">Aucune copie. <a data-goto="config">En ajouter une</a></td></tr>';
     const cur = source();
     $('sourceSel').innerHTML = $('sourceSel').options[0].outerHTML + replicas.map((r) => `<option value="${esc(r.id)}">Copie ${esc(r.label)}</option>
       <option value="${esc(r.id)}@archives">Archives de la copie ${esc(r.label)} (supprimés ou modifiés)</option>`).join('');
@@ -546,7 +576,7 @@ document.addEventListener('click', async (ev) => {
     await jpost('/api/replicas/remove', { id: del.dataset.rdel }).catch(() => {}); refreshReplicas();
   }
 });
-$('addReplica').onclick = () => { replicaMode = true; forceWizard = true; redoDrive = true; provTouched = true; $('provSel').value = 'protondrive'; loadSetup(); };
+$('addReplica').onclick = () => { showTab('config'); replicaMode = true; forceWizard = true; redoDrive = true; provTouched = true; $('provSel').value = 'protondrive'; loadSetup(); };
 
 loadSettings(); refreshMonitor(); refreshReplicas(); setInterval(refreshMonitor, 15000); setInterval(refreshReplicas, 10000);
 
@@ -579,7 +609,22 @@ function updateProv() {
 $('provSel').onchange = () => { provTouched = true; $('driveStep2').hidden = true; updateProv(); };
 function busy(btn, on, label) { btn.disabled = on; if (label) btn.textContent = label; }
 function fail(id, e) { $(id).textContent = e.message || String(e); }
-function showWizard(on) { $('wizard').hidden = !on; $('dash').hidden = on; }
+function showWizard(on) { $('wizard').hidden = !on; $('dash').hidden = on; $('tabs').hidden = on; }
+// ---------- Onglets ----------
+function showTab(t) {
+  if (!document.querySelector(`[data-pane="${t}"]`)) t = 'dash';
+  document.querySelectorAll('[data-pane]').forEach((el) => { el.hidden = el.dataset.pane !== t; });
+  document.querySelectorAll('#tabs [data-tab]').forEach((b) => b.classList.toggle('on', b.dataset.tab === t));
+  try { localStorage.setItem('tab', t); } catch {}
+  if (location.hash !== `#${t}`) history.replaceState(null, '', `#${t}`);
+  if (t === 'logs') { const el = $('logs'); el.scrollTop = el.scrollHeight; }
+}
+document.addEventListener('click', (ev) => {
+  const b = ev.target.closest('#tabs [data-tab], [data-goto]'); if (!b) return;
+  showTab(b.dataset.tab || b.dataset.goto);
+});
+window.addEventListener('hashchange', () => showTab(location.hash.slice(1)));
+{ let t = location.hash.slice(1); if (!t) { try { t = localStorage.getItem('tab') || 'dash'; } catch { t = 'dash'; } } showTab(t); }
 async function loadSetup() {
   setup = await api('/api/setup/state');
   const done = [setup.drive, setup.crypt && !keysShown, setup.smb, setup.running];
@@ -590,6 +635,10 @@ async function loadSetup() {
   });
   $('st1warn').hidden = !(setup.drive && !setup.ownClient);
   $('provName').textContent = setup.provider && !replicaMode ? `(${setup.provider.label})` : '';
+  $('cfgProv').innerHTML = setup.provider ? esc(setup.provider.label) + (setup.provider.type === 'drive'
+    ? (setup.ownClient ? ' <span class="muted">· ton propre client Google</span>' : ' <span class="bad">· client partagé (retiré en 2026)</span>') : '') : 'non configuré';
+  $('cfgRoot').textContent = setup.cryptDir || '–';
+  $('cfgShare').textContent = setup.addresses.map((a) => `\\\\${a}\\backup`).join(' ou ') + ' · utilisateur unas';
   if (setup.provider && !provTouched) $('provSel').value = setup.provider.type;
   updateProv();
   if (redoDrive) { $('st1body').hidden = false; $('st1').classList.add('cur'); }
@@ -610,6 +659,7 @@ function showUnasInfo() {
   $('unasInfo').hidden = false; $('startBtn').hidden = true;
 }
 $('openWiz').onclick = () => { forceWizard = true; loadSetup(); };
+$('cfgChange').onclick = () => { forceWizard = true; redoDrive = true; loadSetup(); };
 $('bannerFix').onclick = () => $('st1redo').click();
 function leaveReplica() { replicaMode = false; forceWizard = false; redoDrive = false; provTouched = false; $('driveStep2').hidden = true; loadSetup(); refreshReplicas(); }
 $('replicaBack').onclick = leaveReplica;
