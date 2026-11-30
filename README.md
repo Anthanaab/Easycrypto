@@ -59,6 +59,8 @@ sauvegarde chiffree du principal est recopiee telle quelle chez chaque copie (me
 rien n'est dechiffre). Les fichiers supprimes ou remplaces chez le principal sont deplaces dans
 `unas-backup-archives/<date>` chez la copie et gardes N jours (30 par defaut). La restauration peut se faire
 depuis le principal, une copie, ou les archives d'une copie.
+Chaque copie peut se limiter a certains dossiers (Configuration > Copies secondaires > « choisir les dossiers ») ;
+un dossier retire de la liste reste tel quel chez la copie.
 Proton Drive : module rclone en beta (pas d'API publique chez Proton), plus lent et susceptible de casser.
 
 ## Fonctions de l'interface

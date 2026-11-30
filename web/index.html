@@ -546,18 +546,78 @@ $('testNas').onclick = async () => { $('errNas').textContent = 'Connexion…';
   try { const r = await jpost('/api/nas/test'); $('errNas').innerHTML = `<span class="ok">Connexion réussie à ${esc(r.label)}</span>`; }
   catch (e) { $('errNas').textContent = e.message; } };
 // ---------- Copies secondaires ----------
+let replicaCache = [];
+// Choix des dossiers d'une copie : arbre des dossiers (noms en clair) du principal, charge a la demande
+async function folderChildren(p) {
+  const { items } = await api(`/api/list?path=${encodeURIComponent(p)}&source=primary`);
+  return items.filter((i) => i.IsDir).sort((a, b) => a.Name.localeCompare(b.Name));
+}
+function folderLi(d, checked) {
+  return `<li data-fp="${esc(d.Path)}"><a data-fexp="${esc(d.Path)}" class="muted" style="display:inline-block;width:16px">▸</a>
+    <label style="display:inline"><input type="checkbox" value="${esc(d.Path)}" ${checked.has(d.Path) ? 'checked' : ''}> ${esc(d.Name)}</label><ul></ul></li>`;
+}
+async function openFolders(id) {
+  const r = replicaCache.find((x) => x.id === id); if (!r) return;
+  document.querySelectorAll('#replicaRows .folders').forEach((x) => x.remove());
+  const row = document.querySelector(`[data-rfold="${CSS.escape(id)}"]`).closest('tr');
+  const tr = document.createElement('tr'); tr.className = 'folders';
+  const sel = new Set(r.folders || []);
+  tr.innerHTML = `<td colspan="3" style="background:var(--bg)">
+    <label><input type="radio" name="fmode" value="all" ${sel.size ? '' : 'checked'}> Tout copier</label>
+    <label><input type="radio" name="fmode" value="some" ${sel.size ? 'checked' : ''}> Seulement les dossiers cochés :</label>
+    <ul class="ftree" style="list-style:none;padding-left:8px;margin:6px 0;max-height:320px;overflow:auto"><li class="muted">Chargement…</li></ul>
+    <p class="muted" style="font-size:12px">Cocher un dossier copie tout son contenu. Un dossier décoché plus tard reste tel quel chez la copie (rien n'y est effacé).</p>
+    <button class="primary" data-fsave="${esc(id)}">Enregistrer</button> <button data-fclose>Fermer</button> <span class="err" data-ferr></span></td>`;
+  row.after(tr);
+  try { const dirs = await folderChildren('');
+    tr.querySelector('.ftree').innerHTML = dirs.map((d) => folderLi(d, sel)).join('') || '<li class="muted">Aucun dossier</li>';
+    // deplier automatiquement jusqu'aux sous-dossiers deja choisis
+    for (const f of [...sel].filter((x) => x.includes('/'))) {
+      const parts = f.split('/');
+      for (let i = 1; i < parts.length; i++) await expandFolder(tr, parts.slice(0, i).join('/'), sel);
+    }
+  } catch (e) { tr.querySelector('.ftree').innerHTML = `<li class="bad">${esc(e.message)}</li>`; }
+  tr.addEventListener('change', (ev) => { if (ev.target.type === 'checkbox' && ev.target.checked) tr.querySelector('input[value=some]').checked = true; });
+}
+async function expandFolder(tr, p, sel) {
+  const li = tr.querySelector(`li[data-fp="${CSS.escape(p)}"]`); if (!li) return;
+  const ul = li.querySelector('ul'); const a = li.querySelector('[data-fexp]');
+  if (ul.dataset.loaded) { if (!sel) { ul.hidden = !ul.hidden; a.textContent = ul.hidden ? '▸' : '▾'; } return; }
+  a.textContent = '…';
+  const kids = await folderChildren(p).catch(() => []);
+  const checked = sel || new Set([...tr.querySelectorAll('.ftree input:checked')].map((x) => x.value));
+  ul.innerHTML = kids.map((d) => folderLi(d, checked)).join(''); ul.style.listStyle = 'none'; ul.style.paddingLeft = '18px';
+  ul.dataset.loaded = '1'; a.textContent = kids.length ? '▾' : '·';
+}
+document.addEventListener('click', async (ev) => {
+  const f = ev.target.closest('[data-rfold]'); if (f) return openFolders(f.dataset.rfold);
+  const x = ev.target.closest('[data-fexp]'); if (x) return expandFolder(x.closest('tr'), x.dataset.fexp);
+  if (ev.target.closest('[data-fclose]')) { ev.target.closest('tr').remove(); return refreshReplicas(); }
+  const sv = ev.target.closest('[data-fsave]');
+  if (sv) {
+    const tr = sv.closest('tr'), all = tr.querySelector('input[value=all]').checked;
+    const folders = all ? [] : [...tr.querySelectorAll('.ftree input:checked')].map((x) => x.value);
+    if (!all && !folders.length) { tr.querySelector('[data-ferr]').textContent = 'coche au moins un dossier, ou choisis « Tout copier »'; return; }
+    try { await jpost('/api/replicas/folders', { id: sv.dataset.fsave, folders }); tr.remove(); refreshReplicas(); }
+    catch (e) { tr.querySelector('[data-ferr]').textContent = e.message; }
+  }
+});
 async function refreshReplicas() {
   try { const { replicas } = await api('/api/replicas');
-    $('replicaRows').innerHTML = replicas.length ? replicas.map((r) => {
+    replicaCache = replicas;
+    if (!document.querySelector('#replicaRows .folders')) $('replicaRows').innerHTML = replicas.length ? replicas.map((r) => {
       const last = r.lastRun ? `<span class="${r.lastRun.ok ? 'ok' : 'bad'}">${r.lastRun.ok ? 'réussie' : 'échec'}</span> ${ago(r.lastRun.at)}`
         + (r.lastRun.ok ? ` <span class="muted">(${Math.round(r.lastRun.ms / 60000)} min)</span>` : `<div class="muted">${esc(r.lastRun.error || '')}</div>`) : 'jamais';
-      return `<tr><td><b>${esc(r.label)}</b> <span class="muted">${esc(r.id)}${r.enabled === false ? ' · en pause' : ''}</span></td>
+      const what = r.folders?.length ? `${r.folders.length} dossier${r.folders.length > 1 ? 's' : ''}` : 'tout';
+      return `<tr><td><b>${esc(r.label)}</b> <span class="muted">${esc(r.id)}${r.enabled === false ? ' · en pause' : ''}</span>
+          <div class="muted" style="font-size:12px">Copie : ${esc(what)} · <a data-rfold="${esc(r.id)}">choisir les dossiers</a></div></td>
         <td>${r.running ? `en cours… <div class="muted" style="font-size:12px">${esc(r.progress || '')}</div>` : last}</td>
         <td class="n"><button data-rrun="${esc(r.id)}" ${r.running ? 'disabled' : ''}>Synchroniser</button>
           <button data-rtog="${esc(r.id)}" data-en="${r.enabled === false ? 1 : 0}">${r.enabled === false ? 'Reprendre' : 'Pause'}</button>
           <button data-rdel="${esc(r.id)}">Retirer</button></td></tr>`; }).join('')
       : '<tr><td colspan="3" class="muted">Aucune copie secondaire</td></tr>';
-    $('replicaMini').innerHTML = replicas.length ? replicas.map((r) => `<tr><td><b>${esc(r.label)}</b>${r.enabled === false ? ' <span class="muted">· en pause</span>' : ''}</td>
+    $('replicaMini').innerHTML = replicas.length ? replicas.map((r) => `<tr><td><b>${esc(r.label)}</b>${r.enabled === false ? ' <span class="muted">· en pause</span>' : ''}
+      <div class="muted" style="font-size:12px">${r.folders?.length ? esc(r.folders.join(', ')) : 'tout'}</div></td>
       <td>${r.running ? `<span class="muted">en cours… ${esc(r.progress || '')}</span>` : r.lastRun ? `<span class="${r.lastRun.ok ? 'ok' : 'bad'}">${r.lastRun.ok ? 'à jour' : 'échec'}</span> <span class="muted">${ago(r.lastRun.at)}</span>` : '<span class="muted">jamais synchronisée</span>'}</td>
       <td class="n"><button data-rrun="${esc(r.id)}" ${r.running ? 'disabled' : ''}>Synchroniser</button></td></tr>`).join('')
       : '<tr><td class="muted">Aucune copie. <a data-goto="config">En ajouter une</a></td></tr>';

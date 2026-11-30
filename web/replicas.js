@@ -33,6 +33,35 @@ function rclone(args, timeout = 600_000) {
     (e, o, er) => (e ? rej(new Error((er || e.message).trim().split('\n').pop().replace(/^\d{4}\/\S+ \S+ [A-Z]+\s*:?\s*/, ''))) : res(o))));
 }
 
+// Dossiers choisis pour une copie (chemins en clair) -> chemins chiffres, sans doublons parent/enfant
+async function encryptedFolders(folders) {
+  const clean = [...new Set((folders || []).map((f) => String(f).replace(/^\/+|\/+$/g, '')).filter(Boolean))].sort();
+  const top = clean.filter((f) => !clean.some((g) => g !== f && f.startsWith(`${g}/`)));
+  if (!top.length) return [];
+  const out = await rclone(['cryptdecode', '--reverse', 'secret:', ...top]);
+  return out.split('\n').filter(Boolean).map((l) => { const [clear, enc] = l.split(' \t '); return { clear: clear.trim(), enc: (enc || '').trim() }; });
+}
+
+function syncOnce(id, r, src, dst, backup) {
+  const args = ['--config', CONF, 'sync', src, dst, '--backup-dir', backup,
+    '--transfers', r.type === 'protondrive' ? '2' : '4', '--checkers', '8',
+    '--stats', '15s', '--stats-one-line', '--stats-log-level', 'NOTICE', '--log-level', 'NOTICE'];
+  const proc = spawn(RCLONE, args); procs[id] = proc;
+  let tail = '';
+  const onData = (d) => {
+    tail = (tail + d).slice(-4000);
+    const last = String(d).trim().split('\n').filter(Boolean).pop();
+    if (last) st[id].progress = (st[id].prefix || '') + last.replace(/^\d{4}\/\S+ \S+ [A-Z]+\s*:?\s*/, '').slice(0, 200);
+  };
+  proc.stdout.on('data', onData); proc.stderr.on('data', onData);
+  return new Promise((resolve) => proc.on('close', (code) => {
+    delete procs[id];
+    const err = code === 0 ? null : (tail.trim().split('\n').reverse().find((l) => /ERROR|Failed|CRITICAL/.test(l)) || `code ${code}`)
+      .replace(/^\d{4}\/\S+ \S+ [A-Z]+\s*:?\s*/, '').slice(0, 300);
+    resolve(err);
+  }));
+}
+
 async function run(id) {
   const r = list().find((x) => x.id === id);
   if (!r) throw new Error('copie inconnue');
@@ -41,31 +70,35 @@ async function run(id) {
   st[id] ??= {};
   if (st[id].running) throw new Error('synchronisation deja en cours');
   const stamp = new Date().toLocaleString('sv').slice(0, 16).replace(/[ :]/g, '-'); // AAAA-MM-JJ-HH-MM, heure locale
-  const args = ['--config', CONF, 'sync', `${p.remote}:${p.root}`, `${r.id}:${r.root}`,
-    '--backup-dir', `${r.id}:${archiveRoot(r)}/${stamp}`,
-    '--transfers', r.type === 'protondrive' ? '2' : '4', '--checkers', '8',
-    '--stats', '15s', '--stats-one-line', '--stats-log-level', 'NOTICE', '--log-level', 'NOTICE'];
   const t0 = Date.now();
-  st[id] = { ...st[id], running: true, progress: 'demarrage…', startedAt: t0 }; save();
-  const proc = spawn(RCLONE, args); procs[id] = proc;
-  let tail = '';
-  const onData = (d) => {
-    tail = (tail + d).slice(-4000);
-    const lines = String(d).trim().split('\n').filter(Boolean);
-    const last = lines.pop();
-    if (last) st[id].progress = last.replace(/^\d{4}\/\S+ \S+ [A-Z]+\s*:?\s*/, '').slice(0, 200);
-  };
-  proc.stdout.on('data', onData); proc.stderr.on('data', onData);
-  return new Promise((resolve) => proc.on('close', async (code) => {
-    delete procs[id];
-    const ok = code === 0;
-    const errLine = ok ? undefined : (tail.trim().split('\n').reverse().find((l) => /ERROR|Failed|CRITICAL/.test(l)) || `code ${code}`)
-      .replace(/^\d{4}\/\S+ \S+ [A-Z]+\s*:?\s*/, '').slice(0, 300);
-    st[id] = { ...st[id], running: false, progress: '', lastRun: { at: t0, ok, error: errLine, ms: Date.now() - t0 } }; save();
-    if (ok) await prune(r).catch((e) => console.error('archives :', e.message));
-    else await alerts.send(settings.load().alerts, `Copie ${r.label} en echec`, `La synchronisation vers ${r.label} a echoue : ${errLine}`);
-    resolve(st[id].lastRun);
-  }));
+  st[id] = { ...st[id], running: true, progress: 'demarrage…', prefix: '', startedAt: t0 }; save();
+  const src = `${p.remote}:${p.root}`, dst = `${r.id}:${r.root}`, arch = `${r.id}:${archiveRoot(r)}/${stamp}`;
+  let errors = [];
+  try {
+    if (!r.folders?.length) {
+      const e = await syncOnce(id, r, src, dst, arch); if (e) errors.push(e);
+    } else {
+      // Seulement les dossiers choisis ; un dossier retire de la liste reste tel quel chez la copie
+      const dirs = await encryptedFolders(r.folders);
+      for (const [i, d] of dirs.entries()) {
+        st[id].prefix = `${d.clear} (${i + 1}/${dirs.length}) : `;
+        const e = await syncOnce(id, r, `${src}/${d.enc}`, `${dst}/${d.enc}`, `${arch}/${d.enc}`);
+        if (e) errors.push(`${d.clear} : ${e}`);
+      }
+    }
+  } catch (e) { errors.push(e.message); }
+  const ok = !errors.length, errLine = ok ? undefined : errors.join(' · ').slice(0, 500);
+  st[id] = { ...st[id], running: false, progress: '', prefix: '', lastRun: { at: t0, ok, error: errLine, ms: Date.now() - t0 } }; save();
+  if (ok) await prune(r).catch((e) => console.error('archives :', e.message));
+  else await alerts.send(settings.load().alerts, `Copie ${r.label} en echec`, `La synchronisation vers ${r.label} a echoue : ${errLine}`);
+  return st[id].lastRun;
+}
+
+function setFolders(id, folders) {
+  const s = settings.load(); const r = (s.replicas || []).find((x) => x.id === id);
+  if (!r) throw new Error('copie inconnue');
+  r.folders = (Array.isArray(folders) ? folders : []).map(String).filter((f) => f && !f.split('/').includes('..'));
+  settings.save(s); return { ok: true, folders: r.folders };
 }
 
 // Supprime les archives plus vieilles que la duree de conservation
@@ -103,4 +136,4 @@ function tick() {
   }
 }
 
-module.exports = { list, add, nextId, run, remove, status, tick, archiveRoot };
+module.exports = { list, add, nextId, run, remove, status, tick, archiveRoot, setFolders };

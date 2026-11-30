@@ -272,6 +272,7 @@ Object.assign(routes, {
   'GET /api/replicas': async () => replicas.status(),
   'POST /api/replicas/run': async (_q, b) => { replicas.run(String(b.id)).catch(() => {}); return { started: true }; },
   'POST /api/replicas/remove': async (_q, b) => replicas.remove(String(b.id)),
+  'POST /api/replicas/folders': async (_q, b) => replicas.setFolders(String(b.id), b.folders),
   'POST /api/replicas/toggle': async (_q, b) => {
     const s = settings.load(); const r = (s.replicas || []).find((x) => x.id === b.id);
     if (!r) throw new Error('copie inconnue'); r.enabled = !!b.enabled; settings.save(s); return { ok: true };
